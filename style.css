@@ -1,0 +1,56 @@
+/* Base styling only. Visual style will be revised once references arrive. */
+:root {
+  --bg: #15171c;
+  --fg: #e9e6dc;
+  --dim: rgba(233, 230, 220, 0.6);
+  --gold: #d6be78;
+  --line: rgba(233, 230, 220, 0.18);
+  --mono: 'JetBrains Mono', Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font-family: var(--mono); overflow: hidden; }
+button { font: inherit; color: inherit; }
+
+#app { position: fixed; inset: 0; display: flex; flex-direction: column; }
+#stage { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
+#stage canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+
+#open-send { position: absolute; top: max(10px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); }
+#music-toggle { position: absolute; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); }
+.clean #stage .pill, .gift-mode #open-send { display: none; }
+
+.pill { display: inline-block; border: 1px solid var(--line); background: rgba(21,23,28,0.8); padding: 8px 14px; border-radius: 999px; font-size: 13px; cursor: pointer; text-decoration: none; color: var(--fg); }
+.pill:hover { border-color: var(--gold); }
+.pill:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+.pill.primary { background: var(--gold); color: #15171c; border-color: var(--gold); font-weight: 700; }
+.pill:disabled { opacity: 0.6; cursor: wait; }
+
+.overlay { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(21,23,28,0.82); z-index: 10; padding: 16px; }
+.overlay[hidden] { display: none; }
+.overlay.soft { background: transparent; place-items: end center; padding-bottom: max(64px, calc(env(safe-area-inset-bottom) + 48px)); pointer-events: none; }
+.overlay.soft .panel { pointer-events: auto; }
+.panel { max-width: 380px; text-align: center; display: flex; flex-direction: column; gap: 12px; align-items: center; }
+.panel p { margin: 0; line-height: 1.5; }
+.small { font-size: 12px; color: var(--dim); }
+.note { background: rgba(21,23,28,0.9); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
+#note-msg { font-size: 18px; }
+
+dialog { background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 14px; padding: 22px; width: min(380px, calc(100vw - 32px)); }
+dialog::backdrop { background: rgba(0,0,0,0.55); }
+dialog h2 { font-size: 16px; margin: 0 0 6px; color: var(--gold); }
+dialog form, #send-result { display: flex; flex-direction: column; gap: 12px; }
+dialog label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--dim); }
+dialog input, dialog textarea { font: inherit; font-size: 16px; color: var(--fg); background: #0e0f13; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: none; }
+.row { display: flex; gap: 8px; }
+.close { position: absolute; top: 8px; right: 12px; background: none; border: 0; font-size: 22px; cursor: pointer; color: var(--dim); }
+
+/* 16:9 recording frame (?frame or press F): the scene sits in an exact 16:9 box, centred, with black bars
+   around it, so a region recording of the box comes out 16:9 on any screen. */
+body.frame169 { background: #000; }
+body.frame169 #app {
+  inset: auto; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: min(100vw, calc(100vh * 16 / 9)); height: min(100vh, calc(100vw * 9 / 16));
+  background: var(--bg); overflow: hidden;
+}
+

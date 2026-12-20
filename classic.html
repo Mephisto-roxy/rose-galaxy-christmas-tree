@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>玫瑰粒子圣诞树</title>
+  <meta name="description" content="自动播放的玫瑰粒子圣诞树。">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=autoplay-1">
+</head>
+<body>
+  <main id="app" aria-label="玫瑰粒子圣诞树">
+    <section id="stage">
+      <button id="open-send" class="pill" type="button">分享</button>
+      <button id="music-toggle" class="pill" type="button" aria-pressed="false">开启音乐</button>
+    </section>
+  </main>
+  <audio id="music" src="winter-music.wav" loop preload="metadata"></audio>
+
+  <div id="note" class="overlay soft" hidden>
+    <div class="panel note">
+      <p id="note-to" class="small"></p>
+      <p id="note-msg"></p>
+      <p id="note-from" class="small"></p>
+      <button id="make-own" class="pill">制作自己的圣诞树</button>
+    </div>
+  </div>
+
+  <dialog id="send">
+    <button id="send-close" class="close" aria-label="关闭">×</button>
+    <form id="send-form">
+      <h2>分享圣诞树</h2>
+      <label>收件人 <input id="to" autocomplete="off" placeholder="对方的名字"></label>
+      <label>祝福 <textarea id="msg" rows="3" placeholder="圣诞快乐！"></textarea></label>
+      <label>署名 <input id="from" autocomplete="off" placeholder="你的名字"></label>
+      <button class="pill primary" type="submit">生成链接</button>
+    </form>
+    <div id="send-result" hidden>
+      <h2>分享链接已生成</h2>
+      <input id="link" aria-label="分享链接" readonly>
+      <div class="row">
+        <button id="copy" class="pill primary">复制链接</button>
+        <a id="post-x" class="pill" target="_blank" rel="noopener">分享到 X</a>
+      </div>
+      <p class="small">打开链接后，圣诞树和祝福会自动播放。</p>
+    </div>
+  </dialog>
+
+  <script type="module" src="app.js?v=autoplay-1"></script>
+</body>
+</html>
