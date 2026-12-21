@@ -8,8 +8,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#010205">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="format-detection" content="telephone=no">
 <title>玫瑰星河 · 圣夜织梦</title>
+<link rel="icon" href="data:,">
 <script>
   if (/^#g=/.test(location.hash)) location.replace("classic.html" + location.search + location.hash);
 </script>
@@ -35,42 +37,76 @@
   }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 
-  /* 入场：全屏载入封面（自动进入，不拦点击；慢设备也能看到进度） */
+  /* 入场：全屏载入底色（自动进入，不拦点击；文字由左上角 #code 承载） */
   #boot {
     position: fixed; inset: 0; z-index: 20;
-    display: flex; align-items: center; justify-content: center;
     background: radial-gradient(130% 92% at 50% 40%, #0b0b14 0%, #05050a 46%, #010205 100%);
-    color: rgba(255, 219, 236, 0.8);
-    font: 300 15px/1.6 "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
     opacity: 1; transition: opacity 0.75s ease;
   }
   #boot.done { opacity: 0; pointer-events: none; }
-  .gate-inner {
-    display: flex; flex-direction: column; align-items: center; text-align: center;
-    gap: clamp(12px, 2.6vh, 24px);
-    padding: 24px 22px;
-    max-width: min(92vw, 620px);
+
+  /* 左上角祝福文字：参考 christmas-for-you 的代码风等宽排版
+     （小字号 monospace、低亮度粉色；封面阶段显示，播放中隐去避免压住树，终章随祝福一起淡入） */
+  #code {
+    position: fixed; z-index: 25;
+    left: max(clamp(18px, 4vw, 56px), env(safe-area-inset-left));
+    top: max(clamp(18px, 6vh, 56px), env(safe-area-inset-top));
+    margin: 0; padding: 0 0 0 13px;
+    border-left: 1px solid rgba(236, 164, 204, 0.16);
+    max-width: min(48vw, 360px);
+    font-family: ui-monospace, "SFMono-Regular", "Cascadia Mono", "Cascadia Code", Consolas, "Liberation Mono", Menlo, "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", monospace;
+    font-size: 12px; line-height: 1.85; font-weight: 400; letter-spacing: 0.01em;
+    color: var(--code-base); text-align: left;
+    text-shadow: 0 1px 10px rgba(1, 2, 5, 0.85);
+    pointer-events: none; user-select: none; -webkit-user-select: none;
+    counter-reset: cln;
+    --code-dim: rgba(186, 146, 172, 0.42);
+    --code-base: rgba(216, 170, 198, 0.64);
+    --code-key: rgba(230, 146, 190, 0.72);
+    --code-hi: rgba(242, 190, 218, 0.8);
+    opacity: 1; transform: translateY(0);
+    transition: opacity 1.1s ease, transform 1.1s ease;
   }
-  .g-eyebrow { font-size: clamp(10px, 2.5vw, 13px); letter-spacing: 0.42em; color: rgba(255, 198, 224, 0.52); }
-  .g-title {
-    font-family: "Georgia", "Songti SC", "Noto Serif SC", serif;
-    font-size: clamp(38px, 11vw, 68px); line-height: 1.18; letter-spacing: 0.14em;
-    background: linear-gradient(112deg, #ee8fbe 0%, #ffe5f0 30%, #ffffff 46%, #ff9ece 62%, #fff0f6 84%, #ee8fbe 100%);
-    -webkit-background-clip: text; background-clip: text;
-    -webkit-text-fill-color: transparent; color: #ffe4f0;
-    filter: drop-shadow(0 6px 26px rgba(255, 123, 192, 0.28));
+  #code.hidden { opacity: 0; transform: translateY(-6px); }
+  #code .cl { display: block; position: relative; padding-left: 2.5em; }
+  #code .cl::before {
+    counter-increment: cln;
+    content: counter(cln, decimal-leading-zero);
+    position: absolute; left: 0; top: 0;
+    color: var(--code-dim); font-variant-numeric: tabular-nums;
   }
-  .g-sub { font-size: clamp(11px, 3vw, 14px); letter-spacing: 0.30em; color: rgba(247, 209, 226, 0.58); }
-  .g-bar {
-    width: clamp(170px, 56vw, 300px); height: 2px; border-radius: 2px;
-    background: rgba(255, 202, 231, 0.16); overflow: hidden;
+  #code .cl.bare::before { content: ""; counter-increment: none; }
+  #code .cm { color: var(--code-dim); }
+  #code .kw { color: var(--code-key); }
+  #code .st { color: var(--code-hi); }
+  #code #gStat { color: var(--code-base); }
+  #code .cursor {
+    display: inline-block; width: 0.5em; height: 1.02em;
+    margin-left: 0.34em; vertical-align: -0.16em;
+    background: var(--code-hi);
+    animation: code-blink 1.2s steps(1, end) infinite;
   }
-  .g-bar i {
+  @keyframes code-blink { 0%, 52% { opacity: 1; } 53%, 100% { opacity: 0; } }
+  #code .g-bar {
+    display: inline-block; vertical-align: middle;
+    width: clamp(132px, 22vw, 210px); height: 2px; border-radius: 2px;
+    background: rgba(236, 164, 204, 0.13); overflow: hidden;
+  }
+  #code .g-bar i {
     display: block; width: 0%; height: 100%;
-    background: linear-gradient(90deg, rgba(195, 82, 143, 0.85), #ffc3e0 55%, rgba(195, 82, 143, 0.85));
+    background: linear-gradient(90deg, rgba(196, 108, 158, 0.62), rgba(240, 170, 208, 0.82));
     transition: width 0.4s ease;
   }
-  .g-stat { font-size: clamp(10px, 2.7vw, 12px); letter-spacing: 0.2em; color: rgba(240, 206, 225, 0.46); min-height: 1.2em; }
+  @media (max-width: 720px) {
+    #code {
+      left: max(16px, env(safe-area-inset-left));
+      top: max(16px, env(safe-area-inset-top));
+      padding-left: 10px; max-width: calc(100vw - 32px);
+      font-size: 10px; line-height: 1.7;
+    }
+    #code .cl { padding-left: 2.3em; }
+    #code .g-bar { width: clamp(112px, 36vw, 160px); }
+  }
   #hint {
     position: fixed; z-index: 15;
     right: max(16px, env(safe-area-inset-right));
@@ -100,14 +136,13 @@
 </div>
 <audio id="bgm" src="winter-music.wav" preload="auto" playsinline webkit-playsinline></audio>
 <button id="hint" type="button" aria-pressed="false">开启音乐</button>
-<div id="boot">
-  <div class="gate-inner">
-    <div class="g-eyebrow">MERRY CHRISTMAS · 2026</div>
-    <div class="g-title">圣夜织梦</div>
-    <div class="g-sub">玫瑰星河 · 3D PARTICLE</div>
-    <div class="g-bar"><i id="gBar"></i></div>
-    <div class="g-stat" id="gStat">正在铺开星河 · 0%</div>
-  </div>
+<div id="boot" aria-hidden="true"></div>
+<div id="code">
+  <span class="cl"><span class="cm">/* MERRY CHRISTMAS · 2026 */</span></span>
+  <span class="cl"><span class="kw">const</span> title = <span class="st">"圣夜织梦"</span>;</span>
+  <span class="cl"><span class="kw">const</span> scene = <span class="st">"玫瑰星河 · 3D PARTICLE"</span>;</span>
+  <span class="cl"><span class="cm">//</span> <span id="gStat">正在铺开星河 · 0%</span><span class="cursor" aria-hidden="true"></span></span>
+  <span class="cl bare"><span class="g-bar" aria-hidden="true"><i id="gBar"></i></span></span>
 </div>
 <script>
 window.ready = false;
@@ -2011,9 +2046,20 @@ window.ready = false;
   }
 
   const greeting = document.getElementById('greeting');
+  const codeEl = document.getElementById('code');
   function updateTypography(t) {
     const opacity = smoothstep(TC + 0.4, TC + 1.6, t).toFixed(3);
     if (greeting.style.opacity !== opacity) greeting.style.opacity = opacity;
+    updateCode(t);
+  }
+
+  // 左上角代码风文字：封面阶段显示；进入播放后隐去（避开树的生长/旋转/超新星）；
+  // 终章相机拉远、树居中后，与手写祝福同步淡入。
+  function updateCode(t) {
+    if (!codeEl) return;
+    if (!booted) { codeEl.classList.remove('hidden'); return; }
+    if (t >= TC + 0.35) codeEl.classList.remove('hidden');
+    else if (t > 0.05) codeEl.classList.add('hidden');
   }
 
   // 竖屏 / 窄屏：相机整体后撤 + 收敛横向偏移，保证整棵树入画；16:9 及更宽时原样返回
@@ -2201,6 +2247,7 @@ window.ready = false;
   function bootDone() {
     if (booted) return;
     booted = true;
+    if (codeEl) codeEl.classList.add('hidden');
     if (!bootEl) return;
     if (CAPTURE) { bootEl.remove(); return; }   // 母带截图时立刻撤掉遮罩，避免前几帧带黑幕
     bootEl.classList.add('done');
