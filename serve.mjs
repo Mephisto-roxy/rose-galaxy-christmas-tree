@@ -33,17 +33,47 @@ const server = createServer(async (request, response) => {
   const file = new URL(`.${asset}`, import.meta.url);
   try {
     const info = await stat(file);
-    response.writeHead(200, {
+    let start = 0;
+    let end = info.size - 1;
+    let status = 200;
+    const range = request.headers.range;
+    if (range) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+      if (!match || (match[1] === '' && match[2] === '')) {
+        response.writeHead(416, { 'Content-Range': `bytes */${info.size}` }).end();
+        return;
+      }
+      if (match[1] === '') {
+        const suffix = Number(match[2]);
+        if (!suffix) {
+          response.writeHead(416, { 'Content-Range': `bytes */${info.size}` }).end();
+          return;
+        }
+        start = Math.max(0, info.size - suffix);
+      } else {
+        start = Number(match[1]);
+        if (match[2] !== '') end = Math.min(Number(match[2]), info.size - 1);
+      }
+      if (start > end || start >= info.size) {
+        response.writeHead(416, { 'Content-Range': `bytes */${info.size}` }).end();
+        return;
+      }
+      status = 206;
+    }
+    const headers = {
       'Content-Type': contentType,
-      'Content-Length': info.size,
+      'Content-Length': end - start + 1,
+      'Accept-Ranges': 'bytes',
       'X-Content-Type-Options': 'nosniff',
-    });
+    };
+    if (status === 206) headers['Content-Range'] = `bytes ${start}-${end}/${info.size}`;
+    response.writeHead(status, headers);
     if (request.method === 'HEAD') {
       response.end();
       return;
     }
 
-    const stream = createReadStream(file);
+    const stream = createReadStream(file, { start, end });
     response.once('close', () => stream.destroy());
     stream.once('error', () => response.destroy());
     stream.pipe(response);

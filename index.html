@@ -1960,11 +1960,13 @@ window.ready = false;
       fov = lerp(50, 47, pe) + Math.exp(-(t - TD) * 4.5) * 6.0;
     } else {
       // 13.0-18.0s: Damped golden-ratio luxury finale (tree + reflection right 62%, pure obsidian left for title!)
+      // 18.6s 之后影片不停止：镜头继续缓慢环绕，半径平滑停稳，避免无限靠近树心。
       const dt = t - TC;
       const g = smootherstep(0.0, 1.65, dt);
       const drift = (dt / 5.0) * 0.20;
       angle = lerp(6.382389, 6.2831853 + 0.18, g) + drift;
-      radius = lerp(11.4, 11.1, g) - (dt / 5.0) * 0.25;
+      const shrink = dt <= 5.0 ? (dt / 5.0) * 0.25 : 0.25 + 0.075 * (1.0 - Math.exp(-(dt - 5.0) / 1.5));
+      radius = lerp(11.4, 11.1, g) - shrink;
       camY = lerp(0.35, 0.28, g) + Math.sin(dt * 0.50) * 0.06;
       lookX = lerp(0.0, -0.16, g);
       lookY = lerp(-0.08, 0.06, g);
@@ -2087,8 +2089,9 @@ window.ready = false;
     const view = lookAt(cam.eye, cam.center, cam.up);
     const vp = mulMat(perspective(cam.fov * Math.PI / 180, W / H, 0.1, 140), view);
 
-    // Exact 117.2 BPM beat pulse matching Snigellin - Sakura Tears (0.512s/beat, silent breath 6.3-7.98s, huge Drop @ 8.0s!)
-    // 音轨前 8s 被拉伸 7.5%（8.0→8.6），所以拍间隔从 0.512 变成 0.5504；drop 之后恢复原速
+    // 节拍脉冲沿用上游原版 117.2 BPM 的视觉节奏（0.512s/拍，8.6s 前为 0.5504s），并不对应当前配乐的拍点：
+    // 当前配乐为 Octy-10/xmas 的八音盒《Jingle Bells》（MIT，公有领域曲目），经 MUSIC_RATE=18/18.6
+    // 放慢后约 146.9 BPM；树顶爆发 8.6s 对齐配乐主旋律回归（winter-music.wav 8.3226s 处）。
     const beatFrac = t < TD ? (t / 0.5504) % 1.0 : ((t - TD) / 0.512) % 1.0;
     const beatRaw = Math.exp(-beatFrac * 5.2);
     const beatWeight = t < T0 ? 0.25 : (t < 6.8 ? 0.58 : (t < TD - 0.02 ? 0.12 : (t < 17.1 ? 1.0 : 0.42)));
@@ -2209,7 +2212,7 @@ window.ready = false;
   // 片头放慢到 1.6s 后，整支片从 18.0s 顺延 0.6s 到 18.6s：
   // 俯冲保持原版 1.5s、结晶生长保持 5.5s、超新星与终章按原速后移，没有任何一段被压缩。
   const T_SPIRAL = T0 + 1.5;   // 3.1s 俯冲结束 / 螺旋开始
-  const TD = 8.6;              // 超新星 drop（音轨 8.0s 拉伸后落在这里）
+  const TD = 8.6;              // 超新星 drop / 树顶爆发（配乐主旋律回归 8.3226s × 18.6/18 落在这里）
   const TC = 13.6;             // 终章开始
   const PLAY_SECONDS = 18.6;
   const MUSIC_RATE = 18 / PLAY_SECONDS;
@@ -2255,7 +2258,7 @@ window.ready = false;
   }
 
   function nowT() {
-    return Math.min(PLAY_SECONDS, elapsed + (playing ? (performance.now() - t0) / 1000 : 0));
+    return elapsed + (playing ? (performance.now() - t0) / 1000 : 0);
   }
 
   /* ---------------- 尺寸/质量切换 ---------------- */
@@ -2300,31 +2303,32 @@ window.ready = false;
     window.render(t);
     if (window.__dts) window.__dts[window.__dtsN++ % 240] = raw;   // 首轮/次轮帧时间诊断用（不截断）
     if (!booted) bootDone();
-    if (t >= PLAY_SECONDS) {
-      elapsed = PLAY_SECONDS;
-      playing = false;
+    // 18.6s 影片结束后不停止渲染：只收尾音乐/按钮，渲染循环继续，让树持续旋转
+    if (!finished && t >= PLAY_SECONDS) {
       finished = true;
-      frameId = 0;
       audioEl.pause();
       updateMusicButton();
-      return;
+      stopAutoResume();
     }
     if (!CAPTURE) governor(dt);
     frameId = requestAnimationFrame(frame);
   }
 
   function play() {
-    if (!window.ready || playing || finished || document.hidden) return;
+    if (!window.ready || playing || document.hidden) return;
     playing = true;
     t0 = performance.now();
     lastTs = 0; emaMs = 16; frames = 0;
     frameId = requestAnimationFrame(frame);
-    void startMusic();
+    if (!finished) void startMusic();
   }
 
-  /* ---------------- 声音：默认开声，受浏览器策略限制时可手动开启 ---------------- */
+  /* ---------------- 声音：默认开声；自动播放被拦后第一次交互自动恢复一次 ---------------- */
   let musicEnabled = !MUTE;
   let musicPending = false;
+  let userMuted = MUTE;          // 用户主动关闭或 ?mute 后，不再自动打开
+  let autoResumeArmed = false;   // 自动播放被拦截后，等页面第一次交互自动开声
+  let autoResumeUsed = false;    // 自动恢复只尝试一次
   function updateMusicButton() {
     const soundOn = musicEnabled && !audioEl.paused;
     hintEl.textContent = soundOn ? '关闭音乐' : '开启音乐';
@@ -2333,7 +2337,7 @@ window.ready = false;
   }
 
   async function startMusic() {
-    if (!musicEnabled || musicPending || !playing || document.hidden) return;
+    if (!musicEnabled || musicPending || !playing || document.hidden || finished) return;
     musicPending = true;
     audioEl.playbackRate = MUSIC_RATE;
     audioEl.volume = 0.55;
@@ -2341,22 +2345,51 @@ window.ready = false;
       if (audioEl.readyState >= 1) audioEl.currentTime = nowT() * MUSIC_RATE;
       await audioEl.play();
     } catch {
-      if (playing && !document.hidden) musicEnabled = false;
+      if (playing && !document.hidden && !finished) {
+        musicEnabled = false;
+        if (!userMuted && !MUTE && !autoResumeUsed) autoResumeArmed = true;
+      }
     } finally {
       musicPending = false;
       updateMusicButton();
     }
   }
 
+  function stopAutoResume() {
+    autoResumeArmed = false;
+    window.removeEventListener('touchend', onAutoResume, true);
+    window.removeEventListener('keydown', onAutoResume, true);
+    window.removeEventListener('click', onAutoResume, true);
+  }
+
+  function onAutoResume(event) {
+    if (!autoResumeArmed || userMuted || MUTE || finished) return;
+    // 点右下角按钮交给按钮自己的 click 处理，避免同一次点击先开后关
+    if (event.target instanceof Element && event.target.closest('#hint')) return;
+    autoResumeUsed = true;
+    stopAutoResume();
+    musicEnabled = true;
+    void startMusic();
+  }
+
   if (!CAPTURE && !FROZEN) {
     hintEl.addEventListener('click', () => {
+      autoResumeUsed = true;
+      stopAutoResume();
       musicEnabled = !musicEnabled;
-      if (musicEnabled) void startMusic();
+      if (musicEnabled) {
+        userMuted = false;
+        void startMusic();
+      }
       else {
+        userMuted = true;
         audioEl.pause();
         updateMusicButton();
       }
     });
+    window.addEventListener('touchend', onAutoResume, true);
+    window.addEventListener('keydown', onAutoResume, true);
+    window.addEventListener('click', onAutoResume, true);
     audioEl.addEventListener('play', updateMusicButton);
     audioEl.addEventListener('pause', updateMusicButton);
     document.addEventListener('visibilitychange', () => {
