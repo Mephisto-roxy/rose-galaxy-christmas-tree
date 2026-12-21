@@ -1925,11 +1925,13 @@ window.ready = false;
       fov = lerp(50, 47, pe) + Math.exp(-(t - TD) * 4.5) * 6.0;
     } else {
       // 13.0-18.0s: Damped golden-ratio luxury finale (tree + reflection right 62%, pure obsidian left for title!)
+      // 18.6s 之后影片不停止：镜头继续缓慢环绕，半径平滑停稳，避免无限靠近树心。
       const dt = t - TC;
       const g = smootherstep(0.0, 1.65, dt);
       const drift = (dt / 5.0) * 0.20;
       angle = lerp(6.382389, 6.2831853 + 0.18, g) + drift;
-      radius = lerp(11.4, 11.1, g) - (dt / 5.0) * 0.25;
+      const shrink = dt <= 5.0 ? (dt / 5.0) * 0.25 : 0.25 + 0.075 * (1.0 - Math.exp(-(dt - 5.0) / 1.5));
+      radius = lerp(11.4, 11.1, g) - shrink;
       camY = lerp(0.35, 0.28, g) + Math.sin(dt * 0.50) * 0.06;
       lookX = lerp(0.0, -0.16, g);
       lookY = lerp(-0.08, 0.06, g);
@@ -2209,7 +2211,7 @@ window.ready = false;
   }
 
   function nowT() {
-    return Math.min(PLAY_SECONDS, elapsed + (playing ? (performance.now() - t0) / 1000 : 0));
+    return elapsed + (playing ? (performance.now() - t0) / 1000 : 0);
   }
 
   /* ---------------- 尺寸/质量切换 ---------------- */
@@ -2254,31 +2256,32 @@ window.ready = false;
     window.render(t);
     if (window.__dts) window.__dts[window.__dtsN++ % 240] = raw;   // 首轮/次轮帧时间诊断用（不截断）
     if (!booted) bootDone();
-    if (t >= PLAY_SECONDS) {
-      elapsed = PLAY_SECONDS;
-      playing = false;
+    // 18.6s 影片结束后不停止渲染：只收尾音乐/按钮，渲染循环继续，让树持续旋转
+    if (!finished && t >= PLAY_SECONDS) {
       finished = true;
-      frameId = 0;
       audioEl.pause();
       updateMusicButton();
-      return;
+      stopAutoResume();
     }
     if (!CAPTURE) governor(dt);
     frameId = requestAnimationFrame(frame);
   }
 
   function play() {
-    if (!window.ready || playing || finished || document.hidden) return;
+    if (!window.ready || playing || document.hidden) return;
     playing = true;
     t0 = performance.now();
     lastTs = 0; emaMs = 16; frames = 0;
     frameId = requestAnimationFrame(frame);
-    void startMusic();
+    if (!finished) void startMusic();
   }
 
-  /* ---------------- 声音：默认开声，受浏览器策略限制时可手动开启 ---------------- */
+  /* ---------------- 声音：默认开声；自动播放被拦后第一次交互自动恢复一次 ---------------- */
   let musicEnabled = !MUTE;
   let musicPending = false;
+  let userMuted = MUTE;          // 用户主动关闭或 ?mute 后，不再自动打开
+  let autoResumeArmed = false;   // 自动播放被拦截后，等页面第一次交互自动开声
+  let autoResumeUsed = false;    // 自动恢复只尝试一次
   function updateMusicButton() {
     const soundOn = musicEnabled && !audioEl.paused;
     hintEl.textContent = soundOn ? '关闭音乐' : '开启音乐';
@@ -2287,7 +2290,7 @@ window.ready = false;
   }
 
   async function startMusic() {
-    if (!musicEnabled || musicPending || !playing || document.hidden) return;
+    if (!musicEnabled || musicPending || !playing || document.hidden || finished) return;
     musicPending = true;
     audioEl.playbackRate = MUSIC_RATE;
     audioEl.volume = 0.55;
@@ -2295,22 +2298,51 @@ window.ready = false;
       if (audioEl.readyState >= 1) audioEl.currentTime = nowT() * MUSIC_RATE;
       await audioEl.play();
     } catch {
-      if (playing && !document.hidden) musicEnabled = false;
+      if (playing && !document.hidden && !finished) {
+        musicEnabled = false;
+        if (!userMuted && !MUTE && !autoResumeUsed) autoResumeArmed = true;
+      }
     } finally {
       musicPending = false;
       updateMusicButton();
     }
   }
 
+  function stopAutoResume() {
+    autoResumeArmed = false;
+    window.removeEventListener('touchend', onAutoResume, true);
+    window.removeEventListener('keydown', onAutoResume, true);
+    window.removeEventListener('click', onAutoResume, true);
+  }
+
+  function onAutoResume(event) {
+    if (!autoResumeArmed || userMuted || MUTE || finished) return;
+    // 点右下角按钮交给按钮自己的 click 处理，避免同一次点击先开后关
+    if (event.target instanceof Element && event.target.closest('#hint')) return;
+    autoResumeUsed = true;
+    stopAutoResume();
+    musicEnabled = true;
+    void startMusic();
+  }
+
   if (!CAPTURE && !FROZEN) {
     hintEl.addEventListener('click', () => {
+      autoResumeUsed = true;
+      stopAutoResume();
       musicEnabled = !musicEnabled;
-      if (musicEnabled) void startMusic();
+      if (musicEnabled) {
+        userMuted = false;
+        void startMusic();
+      }
       else {
+        userMuted = true;
         audioEl.pause();
         updateMusicButton();
       }
     });
+    window.addEventListener('touchend', onAutoResume, true);
+    window.addEventListener('keydown', onAutoResume, true);
+    window.addEventListener('click', onAutoResume, true);
     audioEl.addEventListener('play', updateMusicButton);
     audioEl.addEventListener('pause', updateMusicButton);
     document.addEventListener('visibilitychange', () => {
