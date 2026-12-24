@@ -402,6 +402,54 @@ async function testMobileLayout(browser) {
   console.log('PASS narrow-screen permission error and control layout');
 }
 
+async function testFallback(browser) {
+  // 无 WebGL2 / 图形上下文丢失时应显示轻量 2D 圣诞树，不能停在黑屏 boot 遮罩
+  {
+    const context = await browser.newContext({ viewport: { width: 1024, height: 720 } });
+    await context.addInitScript(() => {
+      const orig = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+        if (type === 'webgl2') return null;
+        return orig.call(this, type, ...args);
+      };
+    });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    try {
+      await page.goto(`${base}?gesture=off&mute`, { waitUntil: 'domcontentloaded' });
+      await waitFor(page, () => window.__fallback === true);
+      await page.waitForTimeout(300);
+      assert.equal(await page.evaluate(() => !!document.getElementById('boot')), false);
+      assert.equal(await page.evaluate(() => !!document.querySelector('#fallback canvas')), true);
+      assert.match(await page.locator('#fallback div').first().textContent(), /WebGL2/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  }
+  {
+    const context = await browser.newContext({ viewport: { width: 1024, height: 720 } });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    try {
+      await page.goto(`${base}?gesture=off&mute`, { waitUntil: 'domcontentloaded' });
+      await waitFor(page, () => window.ready === true);
+      await page.evaluate(() => {
+        const gl = document.getElementById('gl').getContext('webgl2');
+        gl.getExtension('WEBGL_lose_context').loseContext();
+      });
+      await waitFor(page, () => window.__fallback === true);
+      assert.match(await page.locator('#fallback div').first().textContent(), /图形加速中断/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  }
+  console.log('PASS no-WebGL2 and context-lost lightweight fallback');
+}
+
 (async () => {
   const browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true });
   try {
@@ -410,6 +458,7 @@ async function testMobileLayout(browser) {
     await testReplay(browser);
     await testEntryBoundaries(browser);
     await testMobileLayout(browser);
+    await testFallback(browser);
   } finally {
     await browser.close();
   }

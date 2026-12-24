@@ -290,6 +290,156 @@ window.ready = false;
   const GESTURE_DEFAULT_ON = LOOPBACK_PREVIEW && window.top === window && !CAPTURE && !FROZEN
     && QS.get('gesture') !== 'off' && !QS.has('nogesture');
 
+  let fallbackShown = false;
+  function showFallback(reason) {
+    if (fallbackShown) return;
+    fallbackShown = true;
+    window.__fallback = true;
+    const boot = document.getElementById('boot');
+    if (boot) boot.remove();
+    const code = document.getElementById('code');
+    if (code) code.style.display = 'none';
+    const controls = document.getElementById('morph-controls');
+    if (controls) controls.style.display = 'none';
+    const stage = document.getElementById('stage');
+    if (stage) stage.style.display = 'none';
+    try { window.dispatchEvent(new Event('pagehide')); } catch { /* 忽略 */ }
+    const fb = document.createElement('div');
+    fb.id = 'fallback';
+    fb.style.cssText = 'position:fixed;inset:0;z-index:10;background:radial-gradient(120% 90% at 50% 38%, #120a16 0%, #05050a 55%, #010205 100%);overflow:hidden;';
+    const fc = document.createElement('canvas');
+    fc.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;';
+    fb.appendChild(fc);
+    const note = document.createElement('div');
+    note.textContent = reason || '当前设备无法启用 3D 粒子加速，已切换为轻量版圣诞树';
+    note.style.cssText = 'position:absolute;left:50%;top:max(14px, env(safe-area-inset-top));transform:translateX(-50%);max-width:92vw;padding:7px 12px;border-radius:999px;background:rgba(10,10,14,.62);border:1px solid rgba(237,164,208,.28);color:rgba(253,222,238,.86);font:400 11px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;letter-spacing:.04em;text-align:center;pointer-events:none;z-index:2;';
+    fb.appendChild(note);
+    document.body.appendChild(fb);
+
+    const ctx = fc.getContext('2d');
+    if (!ctx) return;
+    let w = 1, h = 1, dpr = 1;
+    function resizeFallback() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      w = Math.max(1, window.innerWidth || 1);
+      h = Math.max(1, window.innerHeight || 1);
+      fc.width = Math.round(w * dpr);
+      fc.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    resizeFallback();
+    window.addEventListener('resize', resizeFallback);
+
+    let seed = 20261225;
+    const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+    const pts = [];
+    for (let i = 0; i < 1400; i++) {
+      const u = Math.pow(rnd(), 0.72);
+      const maxR = 0.04 + u * 0.30;
+      const rad = Math.sqrt(rnd()) * maxR;
+      const ang = rnd() * Math.PI * 2;
+      pts.push({ x: Math.cos(ang) * rad, y: 0.22 + u * 0.64, z: Math.sin(ang) * rad, s: 0.8 + rnd() * 1.8, ph: rnd() * 6.283, c: rnd() });
+    }
+    for (let i = 0; i < 40; i++) {
+      pts.push({ x: (rnd() - 0.5) * 0.03, y: 0.84 + rnd() * 0.10, z: (rnd() - 0.5) * 0.03, s: 1.2 + rnd() * 1.4, ph: rnd() * 6.283, c: 0.98 });
+    }
+    const stars = Array.from({ length: 120 }, () => ({ x: rnd(), y: rnd() * 0.8, s: 0.5 + rnd() * 1.2, ph: rnd() * 6.283 }));
+    const started = performance.now();
+    function drawFallback() {
+      if (fallbackShown === false) return;
+      const t = (performance.now() - started) / 1000;
+      const W = w, H = h;
+      ctx.clearRect(0, 0, W, H);
+      const grd = ctx.createRadialGradient(W * 0.5, H * 0.86, 0, W * 0.5, H * 0.86, Math.max(W, H) * 0.5);
+      grd.addColorStop(0, 'rgba(190, 80, 140, 0.18)');
+      grd.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grd;
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalCompositeOperation = 'lighter';
+      for (const s of stars) {
+        const a = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * 1.3 + s.ph));
+        ctx.fillStyle = `rgba(255, 210, 235, ${a * 0.55})`;
+        ctx.beginPath();
+        ctx.arc(s.x * W, s.y * H, s.s * 0.8, 0, 6.283);
+        ctx.fill();
+      }
+      const scale = Math.min(W * 1.15, H * 0.85);
+      const cx = W * 0.5, cy = H * 0.06;
+      const rot = t * 0.35;
+      const cosR = Math.cos(rot), sinR = Math.sin(rot);
+      for (const p of pts) {
+        const xr = p.x * cosR - p.z * sinR;
+        const zr = p.x * sinR + p.z * cosR;
+        const px = cx + xr * scale * 1.15;
+        const py = cy + p.y * scale;
+        const depth = 0.72 + 0.28 * (zr / 0.34 + 0.5);
+        const tw = 0.55 + 0.45 * Math.sin(t * 2.2 + p.ph);
+        const alpha = Math.min(1, (0.28 + 0.72 * tw) * depth);
+        let r, g, b;
+        if (p.c < 0.42) { r = 255; g = 176; b = 214; }
+        else if (p.c < 0.78) { r = 245; g = 128; b = 178; }
+        else { r = 255; g = 224; b = 170; }
+        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(px, py, p.s * (0.8 + 0.4 * depth), 0, 6.283);
+        ctx.fill();
+      }
+      const sx = cx, sy = cy + 0.18 * scale;
+      const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, scale * 0.10);
+      sg.addColorStop(0, 'rgba(255, 245, 210, 0.95)');
+      sg.addColorStop(0.35, 'rgba(255, 210, 160, 0.55)');
+      sg.addColorStop(1, 'rgba(255, 190, 140, 0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.arc(sx, sy, scale * 0.10, 0, 6.283);
+      ctx.fill();
+      ctx.globalCompositeOperation = 'source-over';
+      const fs = Math.min(W * 0.11, H * 0.12, 92);
+      ctx.font = `400 ${fs}px "Great Vibes", "Segoe Script", "Monotype Corsiva", cursive`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.shadowColor = 'rgba(255, 160, 220, 0.75)';
+      ctx.shadowBlur = 18;
+      ctx.fillStyle = 'rgba(255,255,255,0.96)';
+      ctx.fillText('Merry Christmas!', W * 0.5, Math.min(H * 0.92, cy + scale * 1.02));
+      ctx.shadowBlur = 0;
+      requestAnimationFrame(drawFallback);
+    }
+    drawFallback();
+
+    const audio = document.getElementById('bgm');
+    const hint = document.getElementById('hint');
+    const muted = new URLSearchParams(location.search).has('mute');
+    if (!muted && !window.__musicReady && audio && hint) {
+      audio.loop = true;
+      audio.volume = 0.55;
+      const update = () => { hint.textContent = audio.paused ? '开启音乐' : '关闭音乐'; hint.setAttribute('aria-pressed', String(!audio.paused)); };
+      hint.classList.add('show');
+      hint.addEventListener('click', () => { if (audio.paused) audio.play().catch(() => {}); else audio.pause(); });
+      audio.addEventListener('play', update);
+      audio.addEventListener('pause', update);
+      const unlock = (ev) => {
+        if (ev.target instanceof Element && ev.target.closest('#hint')) return;
+        if (audio.paused) audio.play().catch(() => {});
+        window.removeEventListener('click', unlock, true);
+        window.removeEventListener('touchend', unlock, true);
+        window.removeEventListener('keydown', unlock, true);
+      };
+      window.addEventListener('click', unlock, true);
+      window.addEventListener('touchend', unlock, true);
+      window.addEventListener('keydown', unlock, true);
+      audio.play().catch(() => {});
+      update();
+    }
+  }
+  window.addEventListener('error', (event) => {
+    if (event.target && event.target !== window) return;
+    if (!window.ready && !fallbackShown) showFallback('3D 渲染初始化失败，已切换为轻量版圣诞树');
+  });
+  window.addEventListener('unhandledrejection', () => {
+    if (!window.ready && !fallbackShown) showFallback('3D 渲染初始化失败，已切换为轻量版圣诞树');
+  });
+
   const canvas = document.getElementById('gl');
   const gl = canvas.getContext('webgl2', {
     antialias: false,
@@ -299,17 +449,20 @@ window.ready = false;
     powerPreference: 'high-performance'
   });
   if (!gl) {
-    const s = document.getElementById('gStat');
-    if (s) s.textContent = '当前浏览器未开启 WebGL2，无法显示 3D 粒子';
+    showFallback('当前浏览器未开启 WebGL2，已切换为轻量版圣诞树');
     return;
   }
+  canvas.addEventListener('webglcontextlost', (event) => {
+    event.preventDefault();
+    showFallback('图形加速中断，已切换为轻量版圣诞树，刷新页面可重试 3D');
+  });
 
   // ---- 分辨率自适应：画布跟随视口宽高比，像素量按设备 DPR 与预算取最优 ----
   const qOverride = parseFloat(QS.get('q') || '');
   const T0 = 1.6;   // 撞击/点火时刻：原版写死 1.0s，片头放慢后推迟到 1.6s（2.5s 之后的编排不变）
   const DPR = Math.min(Math.max(window.devicePixelRatio || 1, 1), 2.5);
   const BUDGET = 0.95e6;        // 手机档像素预算上限；桌面档见 computeSize
-  const STEP_OVR = QS.has('step') ? Math.max(0, Math.min(3, parseInt(QS.get('step'), 10) || 0)) : -1;
+  const STEP_OVR = QS.has('step') ? Math.max(0, Math.min(4, parseInt(QS.get('step'), 10) || 0)) : -1;
   let qualityStep = CAPTURE ? 0 : STEP_OVR >= 0 ? STEP_OVR : SMALL ? 2 : 1;
 
   // 软件光栅（无 GPU 的内嵌 WebView / 省电模式 / 远程桌面）按保守档起步，避免首帧几秒不动
@@ -317,7 +470,7 @@ window.ready = false;
     const dbg = gl.getExtension('WEBGL_debug_renderer_info');
     if (dbg && STEP_OVR < 0 && !CAPTURE) {
       const r = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
-      if (/SwiftShader|Software|llvmpipe|Basic Render|Mali-4|Adreno \(TM\) [3-5]/i.test(r)) qualityStep = 2;
+      if (/SwiftShader|Software|llvmpipe|Basic Render|Mali-4|Adreno \(TM\) [3-5]/i.test(r)) qualityStep = 3;
     }
   } catch (e) {}
 
@@ -328,7 +481,7 @@ window.ready = false;
     const qMul = qOverride > 0 ? qOverride : 1;
     const base = SMALL ? BUDGET : 2.3e6;                  // 桌面 2.3MP / 手机 0.95MP
     const budget = base * qMul * qMul * Math.pow(0.78, qualityStep);
-    const resolutionCap = [DPR, Math.min(DPR, 1.0), 0.86, 0.70][qualityStep];
+    const resolutionCap = [DPR, Math.min(DPR, 1.0), 0.86, 0.70, 0.56][qualityStep];
     let s = Math.min(resolutionCap, Math.sqrt(budget / (vw * vh)));
     s = Math.max(s, 0.45);
     return { W: Math.round(vw * s), H: Math.round(vh * s), SS: 1.0 };
@@ -2167,9 +2320,9 @@ window.ready = false;
   const particleLayers = [null];
   if (!CAPTURE) {
     // Stable, nested samples keep the branch, ribbon and background distributions intact.
-    const limits = [0.62, 0.40, 0.25];
+    const limits = [0.62, 0.40, 0.25, 0.12];
     const reduced = limits.map(() => new Uint32Array(count));
-    const lengths = [0, 0, 0];
+    const lengths = [0, 0, 0, 0];
     for (let i = 0; i < count; i++) {
       const kind = metas[i * 4 + 2];
       const feature = kind === 2 || kind === 4 || kind === 5;
@@ -2473,7 +2626,7 @@ window.ready = false;
       gl.uniformMatrix4fv(U(partProg, 'uVP'), false, vp);
       gl.uniform3f(U(partProg, 'uCrownRight'), view[0], view[4], view[8]);
       gl.uniform3f(U(partProg, 'uCrownUp'), view[1], view[5], view[9]);
-      gl.uniform1f(U(partProg, 'uParticleScale'), [1.0, 1.09, 1.18, 1.27][level]);
+      gl.uniform1f(U(partProg, 'uParticleScale'), [1.0, 1.09, 1.18, 1.27, 1.36][level]);
       gl.uniform1f(U(partProg, 'uTime'), t);
       gl.uniform1f(U(partProg, 'uHeight'), SH);
       gl.uniform1f(U(partProg, 'uBeatPulse'), beatPulse);
@@ -2960,10 +3113,10 @@ window.ready = false;
 
   // Frame time controls the point budget, render resolution and bloom work together.
   function governor(dtMs) {
-    if (STEP_OVR >= 0 || qualityStep >= 3) return;
+    if (STEP_OVR >= 0 || qualityStep >= 4) return;
     emaMs = emaMs * 0.88 + dtMs * 0.12;
     frames++;
-    if (frames >= 12 && (frames % 12 === 0 || emaMs > 65) && emaMs > 34) {
+    if (frames >= 12 && (frames % 12 === 0 || emaMs > 55) && emaMs > 28) {
       qualityStep++;
       CULL = qualityStep >= 3 ? 1 : 0;
       applySize(true);
@@ -2976,7 +3129,7 @@ window.ready = false;
   }
 
   function frame(ts) {
-    if (!playing) return;
+    if (!playing || fallbackShown) return;
     const raw = lastTs ? ts - lastTs : 16.7;
     const dt = Math.min(160, raw);
     lastTs = ts;
@@ -2998,7 +3151,7 @@ window.ready = false;
   }
 
   function play() {
-    if (!window.ready || playing || document.hidden) return;
+    if (!window.ready || playing || document.hidden || fallbackShown) return;
     playing = true;
     t0 = performance.now();
     lastTs = 0; emaMs = 16; frames = 0;
@@ -3065,6 +3218,7 @@ window.ready = false;
   }
 
   if (!CAPTURE && !FROZEN) {
+    window.__musicReady = true;
     // 仅正常交互页启用整曲循环；自动播放解锁、音乐开关、片尾后播放都复用同一个 audio 元素与控件
     audioEl.loop = true;
     hintEl.addEventListener('click', () => {
@@ -3159,7 +3313,7 @@ window.ready = false;
     }
     // 用预热实测帧时间定档：进播放后就不再改尺寸，避免播到一半重建 FBO 造成顿挫
     if (!CAPTURE && STEP_OVR < 0 && worst > 0) {
-      const need = worst > 55 ? 3 : worst > 34 ? 2 : worst > 22 ? 1 : 0;
+      const need = worst > 72 ? 4 : worst > 50 ? 3 : worst > 30 ? 2 : worst > 20 ? 1 : 0;
       if (need > qualityStep) {
         qualityStep = need;
         CULL = qualityStep >= 3 ? 1 : 0;
