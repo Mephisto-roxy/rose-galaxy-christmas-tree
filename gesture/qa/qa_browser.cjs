@@ -325,6 +325,11 @@ async function testReplay(browser) {
   }
   replay('negative', state => assert(!state.rawValid && !state.engaged, state.reason));
   replay('quick_gesture', state => assert(!state.engaged));
+  let trackedEngaged;
+  replay('tracked_heart', (state, frame, time) => {
+    if (state.engaged) trackedEngaged ??= time;
+  });
+  assert(trackedEngaged !== undefined && trackedEngaged >= 0.5 && trackedEngaged <= 0.62, trackedEngaged);
   const handedness = new Set();
   replay('heart_hold', (state, frame) => {
     if (state.engaged && frame.hands.length === 1) handedness.add(frame.hands[0].handedness);

@@ -91,20 +91,32 @@ FINGER_HEART_PARAMS = {
     "min_hand_scale": 0.030,      # 手在画面中的尺度下限（占画面高度比例），太小关键点不可信
     "max_hand_scale": 0.90,
     # 中指/无名指必须收拢，小指可略松；握拳时食指也被收拢，会在 index 条件被拒
-    "curl_ratio_max": 0.74,
-    "curl_pinky_ratio_max": 0.82,
+    "curl_ratio_max": 0.78,
+    "curl_pinky_ratio_max": 0.85,
     "curl_tip_closer": 0.95,      # 指尖到腕距离 < PIP 到腕距离 × 该系数
     # 食指/拇指抬起（不屈进掌心）
     "index_tip_reach_min": 0.95,  # 食指尖到腕 / s
     "thumb_tip_reach_min": 0.85,  # 拇指尖到腕 / s
-    "distal_min_len": 0.13,       # 末节指骨（DIP→TIP / IP→TIP）长度 / s
+    "distal_min_len": 0.10,       # 末节指骨（DIP→TIP / IP→TIP）长度 / s
     # 两指指尖靠近只是必要条件，绝不单独判为交叉
-    "tip_gap_max": 0.58,
-    # 食指末节 (7→8) 与拇指末节 (3→4) 的二维相交参数：真正 X 形交叉必须落在两段内部
+    "tip_gap_max": 0.85,
+    # 形态 1：食指末节 (7→8) 与拇指末节 (3→4) 的二维相交参数（正面 X 形交叉）
     "cross_t_min": 0.06,
     "cross_max": 0.97,
     "cross_both_near_tip": 0.90,  # 两段都在接近末端才相交 → 更像捏合/OK/指尖相碰，不算交叉
     "cross_sin_min": 0.38,        # 两末节夹角正弦下限，排除近似共线的对顶捏合
+    # 形态 2：真实摄像头比心常见——拇指 (2→3 或 3→4) 跨过食指中节 (6→7)，
+    # 两指末节在 2D 投影里往往平行/不相交，但指尖靠近且指根到中节已形成交叉
+    "mid_cross_t_min": 0.02,
+    "mid_cross_t_max": 0.995,
+    "mid_cross_u_min": 0.05,
+    "mid_cross_u_max": 0.88,      # 交叉落在食指中节前段，排除只在指尖相抵的捏合
+    "mid_cross_sin_min": 0.30,
+    # 形态 3（兜底）：VIDEO 追踪模式下拇指与食指常呈平行贴合/重叠，2D 里不相交；
+    # 只要两指末节同向、指尖足够近，且不是“指尖对指尖”的捏合/OK，就按交叉比心处理
+    "fallback_tip_gap_max": 0.55,
+    "fallback_dot_min": 0.15,
+    "pinch_ratio_max": 2.20,      # 两指尖对指尖时，各自指尖到对方 DIP 的距离 / tip_gap 会很大
     # 深度可信度：MediaPipe z 与 x 同量纲，用相对手尺度的阈值排除明显离谱的深度
     "depth_tip_gap_max": 0.65,
     "depth_distal_max": 0.90,
@@ -217,34 +229,96 @@ def analyze_finger_heart(hand: HandObservation, aspect: float = 1.0) -> dict:
         feats["reason"] = "tips_not_close"
         return feats
 
-    # ---- 拇指末节 (3→4) 与食指末节 (7→8) 真正 X 形交叉 ----
-    ax, ay = XY[7]
-    bx, by = XY[8]
-    cx, cy = XY[3]
-    dx, dy = XY[4]
-    rx, ry = bx - ax, by - ay
-    sx, sy = dx - cx, dy - cy
-    r_len, s_len = hypot(rx, ry), hypot(sx, sy)
-    denom = _cross(rx, ry, sx, sy)
-    feats["sin_theta"] = 0.0
-    if r_len <= 1e-9 or s_len <= 1e-9 or abs(denom) <= 1e-12:
-        feats["reason"] = "segments_parallel"
-        return feats
-    sin_theta = abs(denom) / (r_len * s_len)
-    # t: 沿食指 DIP→TIP；u: 沿拇指 IP→TIP。两者均在 (0,1) 内才是末节相交。
-    cax, cay = cx - ax, cy - ay
-    t = _cross(cax, cay, sx, sy) / denom
-    u = _cross(cax, cay, rx, ry) / denom
-    feats.update({"sin_theta": sin_theta, "t": t, "u": u})
-    if not (p["cross_t_min"] <= t <= p["cross_max"] and p["cross_t_min"] <= u <= p["cross_max"]):
-        feats["reason"] = "no_distal_cross"
-        return feats
-    if t >= p["cross_both_near_tip"] and u >= p["cross_both_near_tip"]:
-        # 两指在各自末端才碰到（指尖相抵/捏合/OK），不是交叉穿过
-        feats["reason"] = "touch_not_cross"
-        return feats
-    if sin_theta < p["cross_sin_min"]:
-        feats["reason"] = "too_collinear"  # 对顶捏合，两末节近似共线
+    # ---- 拇指与食指交叉：兼容正面 X 形交叉与真实摄像头下的中节交叉 ----
+    def _seg_intersection(a, b, c, d):
+        rx, ry = b[0] - a[0], b[1] - a[1]
+        sx, sy = d[0] - c[0], d[1] - c[1]
+        r_len, s_len = hypot(rx, ry), hypot(sx, sy)
+        denom = _cross(rx, ry, sx, sy)
+        if r_len <= 1e-9 or s_len <= 1e-9 or abs(denom) <= 1e-12:
+            return None
+        sin_theta = abs(denom) / (r_len * s_len)
+        cax, cay = c[0] - a[0], c[1] - a[1]
+        t = _cross(cax, cay, sx, sy) / denom
+        u = _cross(cax, cay, rx, ry) / denom
+        return t, u, sin_theta
+
+    # 形态 1：食指末节 (7→8) 与拇指末节 (3→4) 真正 X 形交叉
+    distal = _seg_intersection(XY[7], XY[8], XY[3], XY[4])
+    distal_ok = False
+    distal_t = distal_u = distal_sin = 0.0
+    if distal is not None:
+        distal_t, distal_u, distal_sin = distal
+        if (
+            p["cross_t_min"] <= distal_t <= p["cross_max"]
+            and p["cross_t_min"] <= distal_u <= p["cross_max"]
+            and not (distal_t >= p["cross_both_near_tip"] and distal_u >= p["cross_both_near_tip"])
+            and distal_sin >= p["cross_sin_min"]
+        ):
+            distal_ok = True
+    feats.update({"sin_theta": distal_sin, "t": distal_t, "u": distal_u})
+
+    # 形态 2：拇指 (2→3 / 3→4) 跨过食指近节/中节 (5→6 或 6→7)
+    mid_ok = False
+    mid_best = None
+    for ta, tb in ((2, 3), (3, 4)):
+        for ia, ib in ((5, 6), (6, 7)):
+            inter = _seg_intersection(XY[ta], XY[tb], XY[ia], XY[ib])
+            if inter is None:
+                continue
+            mt, mu, msin = inter
+            if (
+                p["mid_cross_t_min"] <= mt <= p["mid_cross_t_max"]
+                and p["mid_cross_u_min"] <= mu <= p["mid_cross_u_max"]
+                and msin >= p["mid_cross_sin_min"]
+            ):
+                mid_ok = True
+                mid_best = (ta, tb, ia, ib, mt, mu, msin)
+                break
+        if mid_ok:
+            break
+    # 形态 3（兜底）：VIDEO 模式下两指常平行贴合，2D 不相交；排除指尖对指尖的捏合
+    tdx, tdy = XY[4][0] - XY[3][0], XY[4][1] - XY[3][1]
+    idx, idy = XY[8][0] - XY[7][0], XY[8][1] - XY[7][1]
+    t_len, i_len = hypot(tdx, tdy), hypot(idx, idy)
+    distal_dot = (tdx * idx + tdy * idy) / (t_len * i_len) if t_len > 1e-9 and i_len > 1e-9 else 0.0
+    thumb_to_index_dip = _dist2(XY[4], XY[7]) / scale
+    index_to_thumb_dip = _dist2(XY[8], XY[3]) / scale
+    pinch_ratio_thumb = thumb_to_index_dip / max(tip_gap, 1e-6)
+    pinch_ratio_index = index_to_thumb_dip / max(tip_gap, 1e-6)
+    tip_pinch = pinch_ratio_thumb > p["pinch_ratio_max"] and pinch_ratio_index > p["pinch_ratio_max"]
+    close_cross_ok = (
+        tip_gap <= p["fallback_tip_gap_max"]
+        and not tip_pinch
+        and distal_dot >= p["fallback_dot_min"]
+    )
+    feats.update({
+        "distal_dot": distal_dot,
+        "pinch_ratio_thumb": pinch_ratio_thumb,
+        "pinch_ratio_index": pinch_ratio_index,
+        "tip_pinch": tip_pinch,
+        "close_cross": close_cross_ok,
+    })
+    feats["cross_kind"] = "distal" if distal_ok else ("middle" if mid_ok else ("close" if close_cross_ok else ""))
+    if mid_best is not None:
+        feats.update({"mid_t": mid_best[4], "mid_u": mid_best[5], "mid_sin_theta": mid_best[6]})
+    if not (distal_ok or mid_ok or close_cross_ok):
+        if tip_pinch:
+            feats["reason"] = "touch_not_cross"
+        elif distal is not None:
+            if (
+                p["cross_t_min"] <= distal_t <= p["cross_max"]
+                and p["cross_t_min"] <= distal_u <= p["cross_max"]
+                and distal_t >= p["cross_both_near_tip"]
+                and distal_u >= p["cross_both_near_tip"]
+            ):
+                feats["reason"] = "touch_not_cross"
+            elif distal_sin < p["cross_sin_min"]:
+                feats["reason"] = "too_collinear"
+            else:
+                feats["reason"] = "no_distal_cross"
+        else:
+            feats["reason"] = "segments_parallel"
         return feats
 
     # ---- 深度可信度（MediaPipe 相对 z）----
@@ -267,7 +341,13 @@ def analyze_finger_heart(hand: HandObservation, aspect: float = 1.0) -> dict:
         return feats
 
     # ---- 通过全部几何条件，给出置信度 ----
-    cross_conf = _clamp01((sin_theta - p["cross_sin_min"]) / 0.42)
+    if distal_ok:
+        cross_conf = _clamp01((distal_sin - p["cross_sin_min"]) / 0.42)
+    elif mid_ok and mid_best is not None:
+        cross_conf = _clamp01((mid_best[6] - p["mid_cross_sin_min"]) / 0.42)
+    else:
+        gap_conf = _clamp01((p["fallback_tip_gap_max"] - tip_gap) / 0.35)
+        cross_conf = _clamp01(0.5 + 0.5 * distal_dot) * gap_conf
     worst_curl = max(ratios["middle"], ratios["ring"])
     curl_conf = _clamp01((p["curl_ratio_max"] - worst_curl) / 0.20) if worst_curl < p["curl_ratio_max"] else 0.0
     depth_conf = _clamp01(1.0 - 0.6 * max(0.0, z_tip_gap - 0.15) / 0.5 - 0.25 * max(0.0, max(z_index_distal, z_thumb_distal) - 0.35) / 0.55)

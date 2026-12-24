@@ -13,8 +13,8 @@
   const PROCESS_HEIGHT = 480;
   const FRAME_INTERVAL_MS = 50;
   const STALE_HAND_MS = 400;
-  const MODEL_TIMEOUT_MS = 30000;
-  const FRAME_TIMEOUT_MS = 10000;
+  const MODEL_TIMEOUT_MS = 90000;
+  const FRAME_TIMEOUT_MS = 15000;
   const scriptUrl = global.document?.currentScript?.src;
   const workerUrl = scriptUrl && new URL('browser_worker.js', scriptUrl);
 
@@ -35,12 +35,12 @@
     index_curled: '食指请伸直',
     thumb_tucked: '拇指请伸出',
     tips_not_close: '指尖再靠近些',
-    no_distal_cross: '两指末节需交叉',
+    no_distal_cross: '拇指和食指需交叉',
     touch_not_cross: '指尖相碰不算交叉',
     too_collinear: '两指需要交叉成角',
     depth_unreliable: '请正对手掌',
     distal_too_short: '手指未完全展开',
-    segments_parallel: '两指末节需交叉',
+    segments_parallel: '拇指和食指需交叉',
   };
 
   function hintForReason(reason) {
@@ -92,17 +92,29 @@
     max_frame_margin: 1.035,
     min_hand_scale: 0.030,
     max_hand_scale: 0.90,
-    curl_ratio_max: 0.74,
-    curl_pinky_ratio_max: 0.82,
+    curl_ratio_max: 0.78,
+    curl_pinky_ratio_max: 0.85,
     curl_tip_closer: 0.95,
     index_tip_reach_min: 0.95,
     thumb_tip_reach_min: 0.85,
-    distal_min_len: 0.13,
-    tip_gap_max: 0.58,
+    distal_min_len: 0.10,
+    tip_gap_max: 0.85,
     cross_t_min: 0.06,
     cross_max: 0.97,
     cross_both_near_tip: 0.90,
     cross_sin_min: 0.38,
+    // 真实摄像头比心常见：拇指 (2→3 或 3→4) 跨过食指中节 (6→7)，
+    // 两指末节在 2D 投影里往往平行/不相交，但指尖靠近且已形成交叉
+    mid_cross_t_min: 0.02,
+    mid_cross_t_max: 0.995,
+    mid_cross_u_min: 0.05,
+    mid_cross_u_max: 0.88,
+    mid_cross_sin_min: 0.30,
+    // 兜底：VIDEO 追踪下拇指与食指常呈平行贴合/重叠，2D 里不相交；
+    // 两指末节同向、指尖足够近，且不是“指尖对指尖”的捏合/OK 时按比心处理
+    fallback_tip_gap_max: 0.55,
+    fallback_dot_min: 0.15,
+    pinch_ratio_max: 2.20,
     depth_tip_gap_max: 0.65,
     depth_distal_max: 0.90,
     depth_span_max: 2.20,
@@ -220,37 +232,95 @@
     feats.tip_gap = tipGap;
     if (tipGap > p.tip_gap_max) { feats.reason = 'tips_not_close'; return feats; }
 
-    const [ax, ay] = XY[7];
-    const [bx, by] = XY[8];
-    const [cx, cy] = XY[3];
-    const [dx, dy] = XY[4];
-    const rx = bx - ax;
-    const ry = by - ay;
-    const sx = dx - cx;
-    const sy = dy - cy;
-    const rLen = Math.hypot(rx, ry);
-    const sLen = Math.hypot(sx, sy);
-    const denom = cross(rx, ry, sx, sy);
-    feats.sin_theta = 0.0;
-    if (rLen <= 1e-9 || sLen <= 1e-9 || Math.abs(denom) <= 1e-12) {
-      feats.reason = 'segments_parallel';
+    // 形态 1：食指末节 (7→8) 与拇指末节 (3→4) 真正 X 形交叉
+    function segIntersection(a, b, c, d) {
+      const rx = b[0] - a[0];
+      const ry = b[1] - a[1];
+      const sx = d[0] - c[0];
+      const sy = d[1] - c[1];
+      const rLen = Math.hypot(rx, ry);
+      const sLen = Math.hypot(sx, sy);
+      const denom = cross(rx, ry, sx, sy);
+      if (rLen <= 1e-9 || sLen <= 1e-9 || Math.abs(denom) <= 1e-12) return null;
+      const sinTheta = Math.abs(denom) / (rLen * sLen);
+      const cax = c[0] - a[0];
+      const cay = c[1] - a[1];
+      const t = cross(cax, cay, sx, sy) / denom;
+      const u = cross(cax, cay, rx, ry) / denom;
+      return { t, u, sinTheta };
+    }
+
+    const distal = segIntersection(XY[7], XY[8], XY[3], XY[4]);
+    let distalOk = false;
+    const distalT = distal ? distal.t : 0;
+    const distalU = distal ? distal.u : 0;
+    const distalSin = distal ? distal.sinTheta : 0;
+    if (distal && distalT >= p.cross_t_min && distalT <= p.cross_max
+        && distalU >= p.cross_t_min && distalU <= p.cross_max
+        && !(distalT >= p.cross_both_near_tip && distalU >= p.cross_both_near_tip)
+        && distalSin >= p.cross_sin_min) {
+      distalOk = true;
+    }
+    Object.assign(feats, { sin_theta: distalSin, t: distalT, u: distalU });
+
+    // 形态 2：拇指 (2→3 / 3→4) 跨过食指近节/中节 (5→6 或 6→7)
+    let midOk = false;
+    let midBest = null;
+    for (const [ta, tb] of [[2, 3], [3, 4]]) {
+      for (const [ia, ib] of [[5, 6], [6, 7]]) {
+        const inter = segIntersection(XY[ta], XY[tb], XY[ia], XY[ib]);
+        if (!inter) continue;
+        if (inter.t >= p.mid_cross_t_min && inter.t <= p.mid_cross_t_max
+            && inter.u >= p.mid_cross_u_min && inter.u <= p.mid_cross_u_max
+            && inter.sinTheta >= p.mid_cross_sin_min) {
+          midOk = true;
+          midBest = inter;
+          break;
+        }
+      }
+      if (midOk) break;
+    }
+    // 形态 3（兜底）：VIDEO 模式下两指常平行贴合，2D 不相交；排除指尖对指尖的捏合
+    const tdx = XY[4][0] - XY[3][0];
+    const tdy = XY[4][1] - XY[3][1];
+    const idx = XY[8][0] - XY[7][0];
+    const idy = XY[8][1] - XY[7][1];
+    const tLen = Math.hypot(tdx, tdy);
+    const iLen = Math.hypot(idx, idy);
+    const distalDot = tLen > 1e-9 && iLen > 1e-9 ? (tdx * idx + tdy * idy) / (tLen * iLen) : 0;
+    const thumbToIndexDip = dist2(XY[4], XY[7]) / scale;
+    const indexToThumbDip = dist2(XY[8], XY[3]) / scale;
+    const pinchRatioThumb = thumbToIndexDip / Math.max(tipGap, 1e-6);
+    const pinchRatioIndex = indexToThumbDip / Math.max(tipGap, 1e-6);
+    const tipPinch = pinchRatioThumb > p.pinch_ratio_max && pinchRatioIndex > p.pinch_ratio_max;
+    const closeCrossOk = tipGap <= p.fallback_tip_gap_max && !tipPinch && distalDot >= p.fallback_dot_min;
+    Object.assign(feats, {
+      distal_dot: distalDot,
+      pinch_ratio_thumb: pinchRatioThumb,
+      pinch_ratio_index: pinchRatioIndex,
+      tip_pinch: tipPinch,
+      close_cross: closeCrossOk,
+    });
+    feats.cross_kind = distalOk ? 'distal' : (midOk ? 'middle' : (closeCrossOk ? 'close' : ''));
+    if (midBest) Object.assign(feats, { mid_t: midBest.t, mid_u: midBest.u, mid_sin_theta: midBest.sinTheta });
+    if (!distalOk && !midOk && !closeCrossOk) {
+      if (tipPinch) {
+        feats.reason = 'touch_not_cross';
+      } else if (distal) {
+        if (distalT >= p.cross_t_min && distalT <= p.cross_max
+            && distalU >= p.cross_t_min && distalU <= p.cross_max
+            && distalT >= p.cross_both_near_tip && distalU >= p.cross_both_near_tip) {
+          feats.reason = 'touch_not_cross';
+        } else if (distalSin < p.cross_sin_min) {
+          feats.reason = 'too_collinear';
+        } else {
+          feats.reason = 'no_distal_cross';
+        }
+      } else {
+        feats.reason = 'segments_parallel';
+      }
       return feats;
     }
-    const sinTheta = Math.abs(denom) / (rLen * sLen);
-    const cax = cx - ax;
-    const cay = cy - ay;
-    const t = cross(cax, cay, sx, sy) / denom;
-    const u = cross(cax, cay, rx, ry) / denom;
-    Object.assign(feats, { sin_theta: sinTheta, t, u });
-    if (!(t >= p.cross_t_min && t <= p.cross_max && u >= p.cross_t_min && u <= p.cross_max)) {
-      feats.reason = 'no_distal_cross';
-      return feats;
-    }
-    if (t >= p.cross_both_near_tip && u >= p.cross_both_near_tip) {
-      feats.reason = 'touch_not_cross';
-      return feats;
-    }
-    if (sinTheta < p.cross_sin_min) { feats.reason = 'too_collinear'; return feats; }
 
     const z = P.map((pt) => pt[2]);
     const zTipGap = Math.abs(z[8] - z[4]) / scale;
@@ -272,7 +342,15 @@
       return feats;
     }
 
-    const crossConf = clamp01((sinTheta - p.cross_sin_min) / 0.42);
+    let crossConf;
+    if (distalOk) {
+      crossConf = clamp01((distalSin - p.cross_sin_min) / 0.42);
+    } else if (midOk && midBest) {
+      crossConf = clamp01((midBest.sinTheta - p.mid_cross_sin_min) / 0.42);
+    } else {
+      const gapConf = clamp01((p.fallback_tip_gap_max - tipGap) / 0.35);
+      crossConf = clamp01(0.5 + 0.5 * distalDot) * gapConf;
+    }
     const worstCurl = Math.max(ratios.middle, ratios.ring);
     const curlConf = worstCurl < p.curl_ratio_max ? clamp01((p.curl_ratio_max - worstCurl) / 0.20) : 0.0;
     const depthConf = clamp01(1.0 - 0.6 * Math.max(0, zTipGap - 0.15) / 0.5 - 0.25 * Math.max(0, Math.max(zIndexDistal, zThumbDistal) - 0.35) / 0.55);
@@ -654,6 +732,7 @@
 
     startVideo() {
       this.armFrameTimeout();
+      this.lastVideoTime = -1;
       const epoch = this.frameEpoch;
       this.video.play().catch(() => {
         if (!document.hidden && epoch === this.frameEpoch) {

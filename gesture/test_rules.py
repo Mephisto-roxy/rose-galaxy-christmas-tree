@@ -106,6 +106,14 @@ def make_hand(
             P[4] = (px + 0.55 * sx, py + 0.55 * sy)
             P[2] = (-0.64, 0.66); P[1] = (-0.38, 0.18)
         Z[3] = 0.02; Z[4] = -0.12; Z[7] = -0.02; Z[8] = -0.10
+    elif pose == "finger_heart_parallel":
+        # 模拟 MediaPipe VIDEO 追踪下的真实比心：拇指与食指末节近乎平行贴合/重叠，
+        # 2D 中不再形成明显 X 交叉，但指尖靠近、两指同向、其余三指收拢
+        curl_other_fingers()
+        P[1] = (-0.38, 0.16); P[2] = (-0.58, 0.52)
+        P[3] = (-0.42, 1.25); P[4] = (-0.45, 1.50)
+        P[5] = (-0.36, 0.84); P[6] = (-0.42, 1.12); P[7] = (-0.44, 1.34); P[8] = (-0.47, 1.58)
+        Z[3] = 0.02; Z[4] = -0.10; Z[7] = -0.02; Z[8] = -0.08
     elif pose == "pinch":
         # 正常捏合/OK：食指尖与拇指尖相抵，末节不交叉
         curl_other_fingers()
@@ -239,6 +247,10 @@ def test_geometry():
         for seed in range(1, 8):
             check(f"heart z_noise={noise} seed={seed}", [obs("finger_heart", scale=0.16, z_noise=noise, seed=seed)], True)
     check("heart tight", [obs("finger_heart_tight", scale=0.16, seed=11)], True)
+    for hand in ("Right", "Left"):
+        for mirror in (False, True):
+            check(f"tracked parallel heart {hand} mirror={mirror}",
+                  [obs("finger_heart_parallel", handedness=hand, mirror=mirror, scale=0.14, seed=13)], True)
     check("heart wide aspect", [obs("finger_heart", scale=0.16, aspect=16 / 9)], True, aspect=16 / 9)
     check("heart tall aspect", [obs("finger_heart", scale=0.16, aspect=3 / 4)], True, aspect=3 / 4)
     # 两只手：一只手小爱心、另一只张开/握拳（列表顺序互换），仍应有效

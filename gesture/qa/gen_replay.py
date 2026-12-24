@@ -147,6 +147,19 @@ def main():
     with open(os.path.join(out, "replay_early_release.json"), "w", encoding="utf-8") as fh:
         json.dump({**meta, "frames": frames}, fh)
 
+    # 8) 模拟 VIDEO 追踪下拇指/食指平行贴合的比心（真实摄像头常见），应正常触发
+    frames = []
+    for i in range(60):
+        side = "Right" if (i // 20) % 2 == 0 else "Left"
+        frames.append(frame([hand(
+            "finger_heart_parallel", handedness=side,
+            scale=0.14 + 0.02 * ((i // 15) % 2),
+            cx=0.48 + 0.04 * ((i // 12) % 2), cy=0.52,
+            rotation=((i % 15) - 7) * 1.5, seed=i + 1,
+        )]))
+    with open(os.path.join(out, "replay_tracked_heart.json"), "w", encoding="utf-8") as fh:
+        json.dump({**meta, "frames": frames}, fh)
+
     print("generated replay files in", out)
 
 
