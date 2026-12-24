@@ -447,7 +447,66 @@ async function testFallback(browser) {
       await context.close();
     }
   }
-  console.log('PASS no-WebGL2 and context-lost lightweight fallback');
+  {
+    // iOS WebKit 对索引点精灵 drawElements(POINTS) 渲染不稳：iPhone 下应改用非索引 drawArrays，树仍正常渲染
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+    });
+    await context.addInitScript(() => {
+      const de = WebGL2RenderingContext.prototype.drawElements;
+      WebGL2RenderingContext.prototype.drawElements = function (mode, ...rest) {
+        if (mode === 0) return; // 模拟索引点精灵在 WebKit 上不生效
+        return de.call(this, mode, ...rest);
+      };
+    });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    try {
+      await page.goto(`${base}?gesture=off&mute`, { waitUntil: 'domcontentloaded' });
+      await waitFor(page, () => window.ready === true);
+      assert.equal(await page.evaluate(() => window.__useDirectPoints), true);
+      await waitFor(page, () => window.__renderHealth && window.__renderHealth.passed === true);
+      assert.equal(await page.evaluate(() => !!window.__fallback), false);
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  }
+  {
+    // 若设备连非索引点精灵也画不出来，看门狗应在树生长阶段自动切换轻量 2D 圣诞树
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+    });
+    await context.addInitScript(() => {
+      const da = WebGL2RenderingContext.prototype.drawArrays;
+      const de = WebGL2RenderingContext.prototype.drawElements;
+      WebGL2RenderingContext.prototype.drawArrays = function (mode, ...rest) {
+        if (mode === 0) return; // 模拟所有点精灵均不渲染
+        return da.call(this, mode, ...rest);
+      };
+      WebGL2RenderingContext.prototype.drawElements = function (mode, ...rest) {
+        if (mode === 0) return;
+        return de.call(this, mode, ...rest);
+      };
+    });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    try {
+      await page.goto(`${base}?gesture=off&mute`, { waitUntil: 'domcontentloaded' });
+      await waitFor(page, () => window.ready === true);
+      await waitFor(page, () => window.__fallback === true);
+      assert.match(await page.locator('#fallback div').first().textContent(), /3D 粒子/);
+      assert.equal(await page.evaluate(() => !!document.querySelector('#fallback canvas')), true);
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  }
+  console.log('PASS no-WebGL2, context-lost, iOS direct points and invisible-particle lightweight fallback');
 }
 
 (async () => {
