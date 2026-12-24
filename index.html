@@ -280,7 +280,12 @@ window.ready = false;
   if (/^#g=/.test(location.hash)) return;
   const QS = new URLSearchParams(location.search);
   const CAPTURE = QS.has('capture');                 // ?capture=1 → 渲染母带：1080p + 1.5x 超采样，行为与旧版一致
-  const SMALL = matchMedia('(max-width: 900px)').matches || /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+  const UA = navigator.userAgent || '';
+  const IOS_DEVICE = /iPhone|iPad|iPod/i.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const SMALL = matchMedia('(max-width: 900px)').matches || /Mobi|Android|iPhone|iPad/i.test(UA);
+  // QQ / 微信 / 微博等内置 WebView 与 iOS 设备常使用受限 GPU，默认从更保守档位起步
+  const IN_APP_BROWSER = /QQ\/|MQQBrowser|MicroMessenger|Weibo|X5|TBS\/|UCBrowser|DingTalk|AlipayClient/i.test(UA) || window.top !== window;
+  const LOW_POWER_DEVICE = IN_APP_BROWSER || IOS_DEVICE;
   const MUTE = QS.has('mute');
   const NOWARM = QS.has('nowarm');   // 诊断用：跳过预热，对比首轮顿挫
   const FROZEN = QS.has('frozen');   // 只测性能/截图时用，不启动播放循环
@@ -320,7 +325,7 @@ window.ready = false;
     if (!ctx) return;
     let w = 1, h = 1, dpr = 1;
     function resizeFallback() {
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      dpr = Math.min(window.devicePixelRatio || 1, LOW_POWER_DEVICE ? 1.5 : 2);
       w = Math.max(1, window.innerWidth || 1);
       h = Math.max(1, window.innerHeight || 1);
       fc.width = Math.round(w * dpr);
@@ -333,7 +338,8 @@ window.ready = false;
     let seed = 20261225;
     const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
     const pts = [];
-    for (let i = 0; i < 1400; i++) {
+    const fbCount = LOW_POWER_DEVICE ? 700 : 1400;
+    for (let i = 0; i < fbCount; i++) {
       const u = Math.pow(rnd(), 0.72);
       const maxR = 0.04 + u * 0.30;
       const rad = Math.sqrt(rnd()) * maxR;
@@ -343,7 +349,7 @@ window.ready = false;
     for (let i = 0; i < 40; i++) {
       pts.push({ x: (rnd() - 0.5) * 0.03, y: 0.84 + rnd() * 0.10, z: (rnd() - 0.5) * 0.03, s: 1.2 + rnd() * 1.4, ph: rnd() * 6.283, c: 0.98 });
     }
-    const stars = Array.from({ length: 120 }, () => ({ x: rnd(), y: rnd() * 0.8, s: 0.5 + rnd() * 1.2, ph: rnd() * 6.283 }));
+    const stars = Array.from({ length: LOW_POWER_DEVICE ? 60 : 120 }, () => ({ x: rnd(), y: rnd() * 0.8, s: 0.5 + rnd() * 1.2, ph: rnd() * 6.283 }));
     const started = performance.now();
     function drawFallback() {
       if (fallbackShown === false) return;
@@ -439,6 +445,9 @@ window.ready = false;
   window.addEventListener('unhandledrejection', () => {
     if (!window.ready && !fallbackShown) showFallback('3D 渲染初始化失败，已切换为轻量版圣诞树');
   });
+  const bootWatchdog = setTimeout(() => {
+    if (!window.ready && !fallbackShown) showFallback('加载超时，已切换为轻量版圣诞树，请刷新页面重试 3D');
+  }, 18000);
 
   const canvas = document.getElementById('gl');
   const gl = canvas.getContext('webgl2', {
@@ -463,7 +472,7 @@ window.ready = false;
   const DPR = Math.min(Math.max(window.devicePixelRatio || 1, 1), 2.5);
   const BUDGET = 0.95e6;        // 手机档像素预算上限；桌面档见 computeSize
   const STEP_OVR = QS.has('step') ? Math.max(0, Math.min(4, parseInt(QS.get('step'), 10) || 0)) : -1;
-  let qualityStep = CAPTURE ? 0 : STEP_OVR >= 0 ? STEP_OVR : SMALL ? 2 : 1;
+  let qualityStep = CAPTURE ? 0 : STEP_OVR >= 0 ? STEP_OVR : LOW_POWER_DEVICE ? 3 : SMALL ? 2 : 1;
 
   // 软件光栅（无 GPU 的内嵌 WebView / 省电模式 / 远程桌面）按保守档起步，避免首帧几秒不动
   try {
@@ -479,7 +488,7 @@ window.ready = false;
     const vw = Math.max(240, window.innerWidth || 1024);
     const vh = Math.max(240, window.innerHeight || 768);
     const qMul = qOverride > 0 ? qOverride : 1;
-    const base = SMALL ? BUDGET : 2.3e6;                  // 桌面 2.3MP / 手机 0.95MP
+    const base = (SMALL || LOW_POWER_DEVICE) ? BUDGET : 2.3e6;   // 桌面 2.3MP / 手机与内置浏览器 0.95MP
     const budget = base * qMul * qMul * Math.pow(0.78, qualityStep);
     const resolutionCap = [DPR, Math.min(DPR, 1.0), 0.86, 0.70, 0.56][qualityStep];
     let s = Math.min(resolutionCap, Math.sqrt(budget / (vw * vh)));
@@ -552,8 +561,8 @@ window.ready = false;
 
   // Linear HDR 16F FBOs (1.5x Supersampled Scene FBO!)
   const hasFloat = !!gl.getExtension('EXT_color_buffer_float');
-  const texInternal = hasFloat ? gl.RGBA16F : gl.RGBA8;
-  const texType = hasFloat ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+  let texInternal = hasFloat ? gl.RGBA16F : gl.RGBA8;
+  let texType = hasFloat ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
   function createFBO(w, h, ldr) {
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -566,6 +575,13 @@ window.ready = false;
     const fb = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    if (!ldr && texInternal !== gl.RGBA8 && gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+      // 部分 iOS/WebView 虽暴露扩展但无法渲染到半浮点纹理，回退 RGBA8 保证画面正常
+      texInternal = gl.RGBA8;
+      texType = gl.UNSIGNED_BYTE;
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    }
     return { fb, tex, w, h };
   }
 
@@ -2313,10 +2329,10 @@ window.ready = false;
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
   }
-  bindAttr(0, positions, 3);
-  bindAttr(1, colors, 3);
+  bindAttr(0, positions, 3); positions.length = 0;
+  bindAttr(1, colors, 3); colors.length = 0;
   bindAttr(2, metas, 4);
-  bindAttr(3, heartPositions, 3);
+  bindAttr(3, heartPositions, 3); heartPositions.length = 0;
   const particleLayers = [null];
   if (!CAPTURE) {
     // Stable, nested samples keep the branch, ribbon and background distributions intact.
@@ -2340,9 +2356,9 @@ window.ready = false;
     }
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
   }
+  metas.length = 0;
   await initStep(0.86, '上传显存');
-  // 顶点/颜色/元数据已经进显存，CPU 侧这 34 MB 大数组还给 GC，减少首轮 GC 抖动
-  positions.length = 0; colors.length = 0; metas.length = 0; heartPositions.length = 0;
+  // 顶点/颜色/元数据已经进显存，CPU 侧大数组已逐步释放，减少移动端内存峰值
 
   function perspective(fov, aspect, near, far) {
     const f = 1.0 / Math.tan(fov / 2), nf = 1 / (near - far);
@@ -2497,7 +2513,7 @@ window.ready = false;
     }
   }
 
-  const FLARE_BASE = SMALL && !CAPTURE ? [1.4, 2.8, 5.2] : [1.1, 1.9, 3.1, 4.8, 7.2];
+  const FLARE_BASE = (SMALL || LOW_POWER_DEVICE) && !CAPTURE ? [1.4, 2.8, 5.2] : [1.1, 1.9, 3.1, 4.8, 7.2];
   function flareSteps() {
     if (qualityStep >= 2) return [1.9];
     if (qualityStep === 1) return [1.3, 2.9];
@@ -3331,6 +3347,7 @@ window.ready = false;
     window.render(0);          // 停在起点画面上，撤封面即见第一帧
     gl.finish();
     window.ready = true;
+    clearTimeout(bootWatchdog);
     setProgress(1, '就绪');
     await nextPaint();
     if (CAPTURE) { bootDone(); return; }
