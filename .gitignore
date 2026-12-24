@@ -1,3 +1,12 @@
 /backups/
 /.playwright-mcp/
 /review/
+/.venv/
+/gesture/models/*
+!/gesture/models/hand_landmarker.task
+/gesture/qa/replays/*
+!/gesture/qa/replays/replay_*.json
+/gesture/qa/shots/
+/gesture/qa/tmp/
+__pycache__/
+*.pyc

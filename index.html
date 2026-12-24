@@ -127,6 +127,117 @@
   }
   @media (max-width: 400px) { #greeting { font-size: clamp(32px, 10vw, 44px); } }
   #hint:focus-visible { outline: 2px solid #ffcee8; outline-offset: 3px; }
+  /* 自动切换/手势控制：沿用胶囊玻璃质感与玫瑰粉描边；桌面在右上角，窄屏放在左上代码文字下方靠右，避开代码文字、音乐按钮与底部祝福语 */
+  #morph-controls {
+    position: fixed; z-index: 26;
+    top: max(18px, env(safe-area-inset-top));
+    right: max(20px, env(safe-area-inset-right));
+    display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+    max-width: calc(100vw - 24px);
+    pointer-events: none;
+  }
+  #morph-controls > * { pointer-events: auto; }
+  .ctl-toggle {
+    display: inline-flex; align-items: center; gap: 9px;
+    padding: 8px 14px 8px 10px;
+    font: 400 12px/1.2 "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    letter-spacing: 0.1em;
+    color: rgba(253, 215, 236, 0.86);
+    background: rgba(10, 10, 14, 0.55);
+    border: 1px solid rgba(237, 164, 208, 0.32);
+    border-radius: 999px;
+    cursor: pointer;
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+    -webkit-tap-highlight-color: transparent;
+    transition: border-color .25s ease, background-color .25s ease, color .25s ease;
+  }
+  .ctl-toggle:hover { border-color: rgba(255, 206, 232, 0.62); }
+  .ctl-toggle:focus-visible { outline: 2px solid #ffcee8; outline-offset: 3px; }
+  .ctl-toggle .sw-track {
+    position: relative; flex: none; width: 28px; height: 16px; border-radius: 999px;
+    background: rgba(237, 164, 208, 0.14);
+    box-shadow: inset 0 0 0 1px rgba(237, 164, 208, 0.34);
+    transition: background-color .25s ease, box-shadow .25s ease;
+  }
+  .ctl-toggle .sw-knob {
+    position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%;
+    background: rgba(216, 170, 198, 0.72);
+    transition: transform .28s cubic-bezier(.22,.8,.24,1), background-color .25s ease, box-shadow .25s ease, opacity .25s ease;
+  }
+  .ctl-toggle[aria-checked="true"] .sw-track {
+    background: linear-gradient(90deg, rgba(196, 108, 158, 0.72), rgba(240, 170, 208, 0.82));
+    box-shadow: inset 0 0 0 1px rgba(255, 206, 232, 0.55), 0 0 12px rgba(240, 170, 208, 0.28);
+  }
+  .ctl-toggle[aria-checked="true"] .sw-knob {
+    transform: translateX(12px);
+    background: #fff3fa;
+    box-shadow: 0 0 8px rgba(255, 206, 232, 0.7);
+  }
+  .ctl-toggle .sw-state {
+    min-width: 1.4em; text-align: right; font-variant-numeric: tabular-nums;
+    color: rgba(216, 170, 198, 0.62); transition: color .25s ease;
+  }
+  .ctl-toggle[aria-checked="true"] .sw-state { color: rgba(255, 224, 242, 0.96); }
+  .ctl-toggle[data-busy="true"] { cursor: progress; }
+  .ctl-toggle[data-busy="true"] .sw-knob { opacity: 0.72; }
+  #gesture-note {
+    margin: 0; max-width: min(320px, calc(100vw - 28px));
+    padding: 7px 11px; border-radius: 12px;
+    font: 400 11px/1.55 "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    letter-spacing: 0.04em; text-align: right;
+    color: rgba(253, 222, 238, 0.9);
+    background: rgba(10, 10, 14, 0.6);
+    border: 1px solid rgba(237, 164, 208, 0.24);
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  }
+  #gesture-note[hidden] { display: none; }
+  #gesture-note[data-tone="active"] { border-color: rgba(255, 186, 222, 0.5); color: rgba(255, 235, 245, 0.96); }
+  #gesture-note[data-tone="error"] { border-color: rgba(255, 150, 160, 0.55); color: rgba(255, 214, 218, 0.96); }
+  #hand-skeleton {
+    display: none; flex-direction: column; gap: 6px;
+    width: min(218px, calc(50vw - 18px)); padding: 9px; border-radius: 16px;
+    background: rgba(10, 10, 14, 0.68);
+    border: 1px solid rgba(237, 164, 208, 0.34);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.36);
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+    pointer-events: none;
+  }
+  #hand-skeleton[data-visible="true"] { display: flex; }
+  #skeleton-canvas {
+    position: static; display: block; width: 100%; height: auto; border-radius: 10px;
+    background: rgba(16, 14, 24, 0.72);
+    border: 1px solid rgba(237, 164, 208, 0.18);
+  }
+  #skeleton-status {
+    font: 400 11px/1.45 "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    text-align: right;
+    color: rgba(253, 222, 238, 0.94);
+    min-height: 1.4em;
+  }
+  #hand-skeleton[data-state="arming"] #skeleton-status { color: #ffe6b0; }
+  #hand-skeleton[data-state="holding"] #skeleton-status { color: #ffd6ee; }
+  body.capture #morph-controls { display: none; }
+  @media (max-width: 720px) {
+    #morph-controls {
+      top: calc(env(safe-area-inset-top) + 106px);
+      right: max(14px, env(safe-area-inset-right));
+      gap: 8px;
+    }
+    #hand-skeleton { width: min(166px, calc(50vw - 14px)); padding: 7px; }
+    #morph-controls .ctl-toggle {
+      min-height: 44px; padding: 10px 13px 10px 11px; gap: 8px;
+      font-size: 11px; letter-spacing: 0.06em;
+    }
+    #gesture-note { font-size: 10.5px; padding: 6px 10px; }
+  }
+  /* 横屏手机（如 844×390）：保持右上角桌面排布，但给足触控高度 */
+  @media (max-width: 900px) and (max-height: 500px) {
+    #hand-skeleton { width: min(166px, 38vh); padding: 7px; }
+    #morph-controls .ctl-toggle {
+      min-height: 44px; padding: 10px 13px 10px 11px; gap: 8px;
+      font-size: 11px; letter-spacing: 0.06em;
+    }
+  }
 </style>
 </head>
 <body>
@@ -136,6 +247,23 @@
 </div>
 <audio id="bgm" src="winter-music.wav" preload="auto" playsinline webkit-playsinline></audio>
 <button id="hint" type="button" aria-pressed="false">开启音乐</button>
+<div id="morph-controls" role="group" aria-label="画面显示控制">
+  <button id="morph-toggle" class="ctl-toggle" type="button" role="switch" aria-checked="true" aria-label="自动切换树与爱心">
+    <span class="sw-track" aria-hidden="true"><span class="sw-knob"></span></span>
+    <span class="sw-label">自动切换树与爱心</span>
+    <span class="sw-state" id="morphState" aria-hidden="true">开</span>
+  </button>
+  <button id="gesture-toggle" class="ctl-toggle" type="button" role="switch" aria-checked="false" aria-label="手势比心（开启摄像头）">
+    <span class="sw-track" aria-hidden="true"><span class="sw-knob"></span></span>
+    <span class="sw-label">手势比心</span>
+    <span class="sw-state" id="gestureState" aria-hidden="true">关</span>
+  </button>
+  <p id="gesture-note" role="status" aria-live="polite" hidden></p>
+  <div id="hand-skeleton" data-visible="false" data-state="idle" role="group" aria-label="手部骨架预览">
+    <canvas id="skeleton-canvas" width="336" height="252" aria-hidden="true"></canvas>
+    <span id="skeleton-status">未检测到手</span>
+  </div>
+</div>
 <div id="boot" aria-hidden="true"></div>
 <div id="code">
   <span class="cl"><span class="cm">/* MERRY CHRISTMAS · 2026 */</span></span>
@@ -144,6 +272,7 @@
   <span class="cl"><span class="cm">//</span> <span id="gStat">正在铺开星河 · 0%</span><span class="cursor" aria-hidden="true"></span></span>
   <span class="cl bare"><span class="g-bar" aria-hidden="true"><i id="gBar"></i></span></span>
 </div>
+<script src="./gesture/browser_gesture.js"></script>
 <script>
 window.ready = false;
 
@@ -155,6 +284,11 @@ window.ready = false;
   const MUTE = QS.has('mute');
   const NOWARM = QS.has('nowarm');   // 诊断用：跳过预热，对比首轮顿挫
   const FROZEN = QS.has('frozen');   // 只测性能/截图时用，不启动播放循环
+  // 手势默认开启边界：仅本机回环地址上的正常主页面（capture / frozen / classic / 非本机页面保持关闭）
+  const LOOPBACK_PREVIEW = ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(location.hostname)
+    && (location.protocol === 'http:' || location.protocol === 'https:');
+  const GESTURE_DEFAULT_ON = LOOPBACK_PREVIEW && window.top === window && !CAPTURE && !FROZEN
+    && QS.get('gesture') !== 'off' && !QS.has('nogesture');
 
   const canvas = document.getElementById('gl');
   const gl = canvas.getContext('webgl2', {
@@ -485,6 +619,7 @@ window.ready = false;
     layout(location=0) in vec3 aPos;
     layout(location=1) in vec3 aCol;
     layout(location=2) in vec4 aMeta; // x: size, y: phase, z: kind, w: aux
+    layout(location=3) in vec3 aHeart; // 预计算的立体爱心目标位置（世界坐标）
     uniform mat4 uVP;
     uniform float uTime;
     uniform float uHeight;
@@ -500,6 +635,7 @@ window.ready = false;
     uniform float uT0;      // 撞击/点火时刻（原版写死 1.0s，片头放慢后由 JS 传入 1.6s）
     uniform float uTD;      // drop / 超新星时刻（原版 8.0s，整片顺延后为 8.6s）
     uniform float uTW;      // 结晶生长起点（原版 2.5s，顺延后为 3.1s）
+    uniform float uMorph;   // 0 = 原树形, 1 = 立体爱心（由 JS 单一动画状态推进）
     out vec3 vCol;
     out float vKind;
     out float vAlpha;
@@ -1014,6 +1150,40 @@ window.ready = false;
         sz *= (0.92 + riseWave * 0.36 + birthFlash * 0.35);
       }
 
+      // -------------------------------------------------------------------
+      // 树 <-> 立体爱心 形变：只作用于树体粒子（枝叶/花环/星芒/顶部心饰/树干/落星辉/星云/心跳螺旋）；
+      // 星海、远景星雪与片头/超新星残影保持原样。逐粒子错峰 + 旋流弧线，避免闪烁或整场切换。
+      // -------------------------------------------------------------------
+      if (uMorph > 0.0005 && (kind < 2.5 || (kind > 4.5 && kind < 5.5) || kind > 8.5)) {
+        float stag = phase * 0.34;
+        float mraw = clamp((uMorph - stag) / 0.66, 0.0, 1.0);
+        float mw = mraw * mraw * mraw * (mraw * (mraw * 6.0 - 15.0) + 10.0);
+        if (mw > 0.0005) {
+          const float heartCY = 0.05;
+          vec3 target = aHeart;
+          // 立体爱心缓慢自转 + 呼吸，保留前后层次与空间感
+          target.xz = rot2(target.xz, uTime * 0.16);
+          float breathe = 1.0 + 0.016 * sin(uTime * 1.15);
+          target.y = heartCY + (target.y - heartCY) * breathe + 0.045 * sin(uTime * 0.72);
+          target.xz *= 0.985 + 0.015 * sin(uTime * 1.15 + 0.6);
+          // 粒子在目标位置附近的轻微漂浮，让爱心“活着”而不是凝固的雕塑
+          target.x += sin(uTime * 0.9 + phase * 31.4) * 0.022;
+          target.y += cos(uTime * 0.8 + phase * 27.1) * 0.022;
+          target.z += sin(uTime * 0.7 + phase * 43.0) * 0.030;
+
+          float arc = sin(mw * 3.14159265);
+          vec3 p = mix(pos, target, mw);
+          // 中途绕轴旋流并微微上扬/外扩，形成连续的星河卷动
+          p.xz = rot2(p.xz, arc * (0.35 + 0.55 * sin(phase * 6.2831853)));
+          p.y += arc * (0.16 + 0.30 * phase);
+          p.xz *= 1.0 + arc * 0.08;
+          pos = p;
+          // 沿用原有色相与发光，仅收敛爱心态亮度避免叠加过曝
+          col *= mix(1.0, 0.86, mw);
+          sz *= mix(1.0, 0.94, mw);
+        }
+      }
+
       // Live Mirror Reflection Pass across y = floorY (-2.65) with radial star-sea wave shimmer!
       if (uReflect < 0.0) {
         if (pos.y < floorY) {
@@ -1251,11 +1421,164 @@ window.ready = false;
   // =========================================================================
   // Build ~353,000 ULTRA-DENSE Pinpoint Diamond-Glitter 3D Particles (Reference-Grade Density!)
   // =========================================================================
-  const positions = [], colors = [], metas = [];
+  // =========================================================================
+  // 立体爱心目标云：为树体粒子预计算“爱心”目标位置（独立 PRNG，不改变原树形随机序列）
+  // 隐式三维心形曲面：(x² + 9/4 z² + y² − 1)³ − x² y³ − 9/80 z² y³ = 0
+  // 沿球面方向从心形内部射线求交得到半径表，粒子按角色落到壳面 / 勾边 / 心核 / 螺旋丝带 / 光环。
+  // =========================================================================
+  const hrng = mulberry32(0x5eed1426);
+  const HEART_S = 2.28, HEART_CY = 0.05;
+  const HEART_AZ = 96, HEART_EL = 48;
+  const heartRTab = new Float32Array(HEART_AZ * HEART_EL);
+  const heartF = (x, y, z) => {
+    const a = x * x + 2.25 * z * z + y * y - 1.0;
+    return a * a * a - x * x * y * y * y - 0.1125 * z * z * y * y * y;
+  };
+  const heartF2 = (x, y) => {
+    const a = x * x + y * y - 1.0;
+    return a * a * a - x * x * y * y * y;
+  };
+  (function buildHeartTable() {
+    for (let j = 0; j < HEART_EL; j++) {
+      const el = ((j + 0.5) / HEART_EL - 0.5) * Math.PI;
+      const ce = Math.cos(el), se = Math.sin(el);
+      for (let i = 0; i < HEART_AZ; i++) {
+        const az = (i / HEART_AZ) * Math.PI * 2;
+        const dx = ce * Math.cos(az), dy = se, dz = ce * Math.sin(az);
+        let lo = 0.02, hi = 0.05;
+        while (hi < 2.6 && heartF(dx * hi, dy * hi, dz * hi) < 0) { lo = hi; hi += 0.05; }
+        if (heartF(dx * hi, dy * hi, dz * hi) < 0) { heartRTab[j * HEART_AZ + i] = 1.2; continue; }
+        for (let k = 0; k < 22; k++) {
+          const m = (lo + hi) * 0.5;
+          if (heartF(dx * m, dy * m, dz * m) < 0) lo = m; else hi = m;
+        }
+        heartRTab[j * HEART_AZ + i] = (lo + hi) * 0.5;
+      }
+    }
+  })();
+  function heartRadius(az, el) {
+    const ja = (((az / (Math.PI * 2)) % 1) + 1) % 1 * HEART_AZ;
+    const je = clamp((el / Math.PI + 0.5) * HEART_EL - 0.5, 0, HEART_EL - 1.001);
+    const i0 = Math.floor(ja) % HEART_AZ, i1 = (i0 + 1) % HEART_AZ;
+    const j0 = Math.floor(je), j1 = Math.min(HEART_EL - 1, j0 + 1);
+    const fa = ja - Math.floor(ja), fe = je - j0;
+    const a = heartRTab[j0 * HEART_AZ + i0] * (1 - fa) + heartRTab[j0 * HEART_AZ + i1] * fa;
+    const b = heartRTab[j1 * HEART_AZ + i0] * (1 - fa) + heartRTab[j1 * HEART_AZ + i1] * fa;
+    return a * (1 - fe) + b * fe;
+  }
+  function heartSurfacePoint(az, el, radial) {
+    const ce = Math.cos(el), se = Math.sin(el);
+    const r = heartRadius(az, el) * (radial === undefined ? 1 : radial) * HEART_S;
+    return [ce * Math.cos(az) * r, se * r + HEART_CY, ce * Math.sin(az) * r];
+  }
+  function heartSliceRadius(a) {
+    const dx = Math.cos(a), dy = Math.sin(a);
+    let lo = 0.02, hi = 0.05;
+    while (hi < 1.8 && heartF2(dx * hi, dy * hi) < 0) { lo = hi; hi += 0.04; }
+    if (heartF2(dx * hi, dy * hi) < 0) return 1.0;
+    for (let k = 0; k < 22; k++) {
+      const m = (lo + hi) * 0.5;
+      if (heartF2(dx * m, dy * m) < 0) lo = m; else hi = m;
+    }
+    return (lo + hi) * 0.5;
+  }
+  function heartRandDir() {
+    const u = 2 * hrng() - 1;
+    return { az: hrng() * Math.PI * 2, el: Math.asin(u) };
+  }
+  function heartTarget(kind, aux, phase, r, g, b, x, y, z) {
+    // 花环 (kind 1)：化作 4 条贴着心形曲面盘旋的星河丝带
+    if (kind > 0.5 && kind < 1.5) {
+      const strand = Math.floor(phase * 4.0 + 0.0001);
+      const u = clamp(aux, 0, 1);
+      const az = strand * Math.PI * 0.5 + u * 4.5 * Math.PI * 2;
+      const el = -1.18 + u * 2.36 + 0.16 * Math.sin(u * 18.0 + strand * 1.7);
+      return heartSurfacePoint(az, el, 1.022 + hrng() * 0.055);
+    }
+    // 星芒 (kind 2)：落在心形壳面最亮的闪钻
+    if (kind > 1.5 && kind < 2.5) {
+      const d = heartRandDir();
+      return heartSurfacePoint(d.az, d.el, 1.012 + hrng() * 0.05);
+    }
+    // 顶部心饰与星环 (kind 5)：小爱心并入前缘轮廓，三层星环化作绕心倾斜光环
+    if (kind > 4.5 && kind < 5.5) {
+      if (aux >= 0.94) {
+        const a = hrng() * Math.PI * 2;
+        const r2 = heartSliceRadius(a) * HEART_S * (1.0 + (hrng() - 0.5) * 0.014);
+        return [Math.cos(a) * r2, Math.sin(a) * r2 + HEART_CY, (hrng() - 0.5) * 0.42];
+      }
+      const ring = Math.floor(aux * 3.0);
+      const a = Math.atan2(z, x);
+      const rad = HEART_S * (1.22 + ring * 0.17);
+      const px0 = Math.cos(a) * rad, pz0 = Math.sin(a) * rad;
+      const tx = 0.30 + ring * 0.05, tz = 0.12 - ring * 0.08;
+      const c1 = Math.cos(tx), s1 = Math.sin(tx);
+      const y1 = -pz0 * s1, z1 = pz0 * c1;
+      const c2 = Math.cos(tz), s2 = Math.sin(tz);
+      return [px0 * c2 - y1 * s2, px0 * s2 + y1 * c2 + HEART_CY + 0.18, z1];
+    }
+    // 树干 (kind 9)：化作心形内部的金铜脉络
+    if (kind > 8.5 && kind < 9.5) {
+      const d = heartRandDir();
+      const frac = 0.24 + 0.68 * Math.sqrt(hrng());
+      return heartSurfacePoint(d.az, d.el, frac);
+    }
+    // 落星辉 (kind 10)：沿心缘与壳面外缘闪烁的星火
+    if (kind > 9.5 && kind < 10.5) {
+      if (hrng() < 0.7) {
+        const a = hrng() * Math.PI * 2;
+        const r2 = heartSliceRadius(a) * HEART_S * (0.99 + hrng() * 0.07);
+        return [Math.cos(a) * r2, Math.sin(a) * r2 + HEART_CY, (hrng() - 0.5) * 1.25];
+      }
+      const d = heartRandDir();
+      return heartSurfacePoint(d.az, d.el, 1.04 + hrng() * 0.22);
+    }
+    // 心核星云 (kind 11)：心形内部的柔光体积
+    if (kind > 10.5 && kind < 11.5) {
+      const d = heartRandDir();
+      const frac = 0.18 + 0.78 * Math.pow(hrng(), 0.45);
+      return heartSurfacePoint(d.az, d.el, frac);
+    }
+    // 心跳螺旋 (kind 12)：金 / 冰蓝双股能量丝带绕心盘旋
+    if (kind > 11.5) {
+      const u = clamp(aux, 0, 1);
+      const isBlue = b > r + 0.12 && b >= g - 0.02;
+      const az = (isBlue ? Math.PI : 0.0) + u * 4.2 * Math.PI * 2;
+      const el = -1.26 + u * 2.52;
+      const radial = (isBlue ? 0.94 : 1.015) + (hrng() - 0.5) * 0.035;
+      return heartSurfacePoint(az, el, radial);
+    }
+    // 枝叶与内部填充 (kind 0)：70% 壳面、11% 勾边、13% 内部、6% 柔光外晕
+    const roll = hrng();
+    if (roll < 0.70) {
+      const d = heartRandDir();
+      return heartSurfacePoint(d.az, d.el, 1.0 + 0.05 * Math.pow(hrng(), 1.6));
+    }
+    if (roll < 0.81) {
+      const a = hrng() * Math.PI * 2;
+      const r2 = heartSliceRadius(a) * HEART_S * (1.0 + (hrng() - 0.5) * 0.012);
+      return [Math.cos(a) * r2, Math.sin(a) * r2 + HEART_CY, (hrng() - 0.5) * 0.55];
+    }
+    if (roll < 0.94) {
+      const d = heartRandDir();
+      return heartSurfacePoint(d.az, d.el, 0.22 + 0.72 * Math.pow(hrng(), 0.5));
+    }
+    const d = heartRandDir();
+    return heartSurfacePoint(d.az, d.el, 1.035 + hrng() * 0.085);
+  }
+
+  const positions = [], colors = [], metas = [], heartPositions = [];
   function pushP(x, y, z, r, g, b, size, kind, aux) {
     positions.push(x, y, z);
     colors.push(r, g, b);
-    metas.push(size, rng(), kind, aux);
+    const phase = rng();
+    metas.push(size, phase, kind, aux);
+    if (kind < 2.5 || (kind > 4.5 && kind < 5.5) || kind > 8.5) {
+      const hp = heartTarget(kind, aux, phase, r, g, b, x, y, z);
+      heartPositions.push(hp[0], hp[1], hp[2]);
+    } else {
+      heartPositions.push(0, 0, 0);
+    }
   }
 
   const floorY = -2.65;
@@ -1840,6 +2163,7 @@ window.ready = false;
   bindAttr(0, positions, 3);
   bindAttr(1, colors, 3);
   bindAttr(2, metas, 4);
+  bindAttr(3, heartPositions, 3);
   const particleLayers = [null];
   if (!CAPTURE) {
     // Stable, nested samples keep the branch, ribbon and background distributions intact.
@@ -1865,7 +2189,7 @@ window.ready = false;
   }
   await initStep(0.86, '上传显存');
   // 顶点/颜色/元数据已经进显存，CPU 侧这 34 MB 大数组还给 GC，减少首轮 GC 抖动
-  positions.length = 0; colors.length = 0; metas.length = 0;
+  positions.length = 0; colors.length = 0; metas.length = 0; heartPositions.length = 0;
 
   function perspective(fov, aspect, near, far) {
     const f = 1.0 / Math.tan(fov / 2), nf = 1 / (near - far);
@@ -2160,6 +2484,7 @@ window.ready = false;
       gl.uniform1f(U(partProg, 'uT0'), T0);
       gl.uniform1f(U(partProg, 'uTD'), TD);
       gl.uniform1f(U(partProg, 'uTW'), T_SPIRAL);
+      gl.uniform1f(U(partProg, 'uMorph'), heartProgress);
       gl.uniform1f(U(partProg, 'uReflect'), reflect);
       const layer = particleLayers[level];
       if (layer) {
@@ -2223,7 +2548,363 @@ window.ready = false;
   const gBar = document.getElementById('gBar');
   const gStat = document.getElementById('gStat');
 
-  window.__stats = { count, drawn: particleLayers[qualityStep]?.count ?? count, W, H, SW, SH, SS, cull: CULL, capture: CAPTURE, quality: qualityStep };
+  /* ---------------- 树 <-> 爱心：单一动画状态（无定时器）；手势仅在用户开启后接管 ---------------- */
+  const morphBtn = document.getElementById('morph-toggle');
+  const morphStateEl = document.getElementById('morphState');
+  const gestureBtn = document.getElementById('gesture-toggle');
+  const gestureStateEl = document.getElementById('gestureState');
+  const gestureNoteEl = document.getElementById('gesture-note');
+  const skeletonPanel = document.getElementById('hand-skeleton');
+  const skeletonCanvas = document.getElementById('skeleton-canvas');
+  const skeletonStatus = document.getElementById('skeleton-status');
+  const HEART_START = 15.2;     // 终章镜头拉远、烟花落尽后，从完整树形开始
+  const HEART_TO = 2.6;         // 树 -> 爱心
+  const HEART_HOLD = 5.0;       // 爱心停留
+  const HEART_BACK = 2.6;       // 爱心 -> 树
+  const HEART_TREE_HOLD = 4.6;  // 树形停留
+  let heartProgress = 0;        // 0 = 原树形，1 = 立体爱心
+  const heartAnim = {
+    enabled: true,              // 用户对“自动切换树与爱心”的偏好（初始默认开）
+    state: 'waiting',           // waiting | toHeart | heartHold | toTree | treeHold | returning | parked | gestureToHeart | gestureHeart | gestureToTree | gestureIdle
+    progress: 0,
+    hold: 0,
+  };
+  const gestureAnim = {
+    enabled: false,             // 是否请求开启/已开启（失败回退为 false；取得有效首帧与识别器就绪前只算连接中）
+    active: false,              // 手势接管中（取得真实有效首帧 ready 后才为 true；此时暂停自动循环）
+    ready: false,               // 浏览器识别器与有效画面已就绪
+    phase: 'off',               // off | starting | active | error
+    workerPhase: 'idle',        // idle | arming | holding | grace（来自本地规则状态机）
+    engaged: false,             // 状态机发布的保持信号（含 0.28s 松手缓冲）
+    rule: 'single-finger-heart',
+    hands: 0,
+    holdMs: 500,
+    graceMs: 280,
+    camera: null,               // 仅记录本地处理元数据（无图像）
+    skeletonHint: '',
+    error: '',
+    errorCode: '',
+    startDetail: '',            // permission | model | frame
+    stats: null,                // 本地处理帧数等元数据（无图像）
+    manualOff: false,           // 用户手动关闭后，本次页面访问不再自动开启
+    autoTried: false,           // 默认开启每次页面访问只尝试一次
+    startToken: 0,
+  };
+  let gestureSession = null;
+
+  function syncMorphUI() {
+    if (!morphBtn) return;
+    morphBtn.setAttribute('aria-checked', String(heartAnim.enabled));
+    if (morphStateEl) morphStateEl.textContent = heartAnim.enabled ? '开' : '关';
+  }
+
+  function syncGestureUI() {
+    const G = gestureAnim;
+    if (gestureBtn) {
+      gestureBtn.setAttribute('aria-checked', String(G.enabled));
+      gestureBtn.setAttribute('aria-busy', String(G.phase === 'starting'));
+      gestureBtn.dataset.busy = String(G.phase === 'starting');
+    }
+    if (gestureStateEl) gestureStateEl.textContent = G.phase === 'starting' ? '连接中' : (G.enabled ? '开' : '关');
+    if (!gestureNoteEl) return;
+    let note = '';
+    let tone = '';
+    if (G.phase === 'starting') {
+      const detail = G.startDetail === 'permission' ? '正在等待浏览器确认摄像头权限…'
+        : G.startDetail === 'model' ? '正在准备手势识别组件…'
+        : G.startDetail === 'frame' ? '正在等待有效画面…'
+        : G.startDetail === 'replay' ? '正在读取合成测试回放…'
+        : '正在连接摄像头…';
+      note = detail + (heartAnim.enabled ? ' · 自动切换保持运行' : ' · 自动关闭');
+    } else if (G.phase === 'active') {
+      tone = 'active';
+      note = G.camera?.source === 'synthetic' ? '合成回放' : '摄像头已连接';
+      note += heartAnim.enabled ? ' · 自动已暂停' : ' · 自动已关';
+    } else if (G.phase === 'error') {
+      tone = 'error';
+      note = G.error + (heartAnim.enabled ? ' · 已恢复自动切换' : ' · 自动关闭，保持树形');
+    }
+    if (note) {
+      if (gestureNoteEl.textContent !== note) gestureNoteEl.textContent = note;
+      gestureNoteEl.dataset.tone = tone;
+      gestureNoteEl.hidden = false;
+    } else {
+      gestureNoteEl.textContent = '';
+      gestureNoteEl.dataset.tone = '';
+      gestureNoteEl.hidden = true;
+    }
+    updateSkeletonPanel();
+  }
+
+  function updateSkeletonPanel() {
+    const G = gestureAnim;
+    const show = G.active && !document.hidden;
+    let text = '未检测到手';
+    if (show && G.hands > 0) {
+      if (G.workerPhase === 'holding') text = '已识别小爱心';
+      else if (G.workerPhase === 'arming') text = '保持动作约半秒';
+      else text = G.skeletonHint
+        ? `已追踪手，未识别小爱心。${G.skeletonHint}`
+        : '已追踪手，未识别小爱心。请交叉拇指和食指。';
+    }
+    const visible = String(show);
+    const state = show && G.hands > 0 ? G.workerPhase : 'idle';
+    if (skeletonPanel.dataset.visible !== visible) skeletonPanel.dataset.visible = visible;
+    if (skeletonPanel.dataset.state !== state) skeletonPanel.dataset.state = state;
+    if (skeletonStatus.textContent !== text) skeletonStatus.textContent = text;
+  }
+
+  function resumeAutoFromGesture(tNow) {
+    const H = heartAnim;
+    if (H.progress > 0) {
+      H.state = 'returning';
+      H.hold = 0;
+    } else if (!H.enabled) {
+      H.state = 'parked';
+      H.hold = 0;
+    } else if (tNow < HEART_START) {
+      H.state = 'waiting';
+      H.hold = 0;
+    } else {
+      H.state = 'treeHold';
+      H.hold = HEART_TREE_HOLD;
+    }
+  }
+
+  function setMorphEnabled(on) {
+    on = !!on;
+    if (heartAnim.enabled === on) return;
+    heartAnim.enabled = on;
+    // 手势接管期间：自动开关只修改“手势结束后的自动偏好”，不抢当前由手势驱动的画面。
+    // 未开启手势时：只切换开关与状态；进度由同一帧循环按 dt 连续推进，快速反复切换也不会叠加计时器。
+    if (!gestureAnim.active && !on) {
+      heartAnim.state = heartAnim.progress > 0 ? 'returning' : 'parked';
+      heartAnim.hold = 0;
+    }
+    syncMorphUI();
+    syncGestureUI();
+  }
+  if (morphBtn) {
+    syncMorphUI();
+    morphBtn.addEventListener('click', () => setMorphEnabled(!heartAnim.enabled));
+  }
+
+  function stepHeartAnim(dt, tNow) {
+    const H = heartAnim;
+    // 手势接管：沿用同一进度、同一帧循环与同一着色器 uniform；上升/回落都可中途反向，连续无跳变
+    if (gestureAnim.active) {
+      const target = gestureAnim.engaged ? 1 : 0;
+      if (target > H.progress) {
+        H.progress = Math.min(1, H.progress + dt / HEART_TO);
+        H.state = H.progress >= 1 ? 'gestureHeart' : 'gestureToHeart';
+      } else if (target < H.progress) {
+        H.progress = Math.max(0, H.progress - dt / HEART_BACK);
+        H.state = H.progress <= 0 ? 'gestureIdle' : 'gestureToTree';
+      } else {
+        H.state = H.progress >= 1 ? 'gestureHeart' : 'gestureIdle';
+      }
+      H.hold = 0;
+      return H.progress;
+    }
+    // 自然回树：关闭自动、手势转场中关闭、手势结束且自动关闭等共用这一段回落
+    if (H.state === 'returning') {
+      H.progress = Math.max(0, H.progress - dt / HEART_BACK);
+      if (H.progress <= 0) {
+        H.progress = 0;
+        if (H.enabled) {
+          if (tNow < HEART_START) { H.state = 'waiting'; H.hold = 0; }
+          else { H.state = 'treeHold'; H.hold = HEART_TREE_HOLD; }
+        } else {
+          H.state = 'parked';
+          H.hold = 0;
+        }
+      }
+      return H.progress;
+    }
+    if (!H.enabled) {
+      if (H.progress > 0) {
+        H.state = 'returning';
+        H.progress = Math.max(0, H.progress - dt / HEART_BACK);
+        if (H.progress <= 0) { H.progress = 0; H.state = 'parked'; }
+      } else {
+        H.state = 'parked';
+        H.progress = 0;
+      }
+      return H.progress;
+    }
+    // 自动循环（15.2s 起，树 -> 爱心 -> 树 ...），完全由原帧循环 dt 推进
+    if (H.state === 'waiting' || H.state === 'parked') {
+      if (tNow < HEART_START) { H.state = 'waiting'; H.progress = 0; return 0; }
+      H.state = 'toHeart';
+      H.hold = 0;
+    }
+    if (H.state === 'toHeart') {
+      H.progress = Math.min(1, H.progress + dt / HEART_TO);
+      if (H.progress >= 1) { H.state = 'heartHold'; H.hold = HEART_HOLD; }
+    } else if (H.state === 'heartHold') {
+      H.hold -= dt;
+      if (H.hold <= 0) { H.state = 'toTree'; H.hold = 0; }
+    } else if (H.state === 'toTree') {
+      H.progress = Math.max(0, H.progress - dt / HEART_BACK);
+      if (H.progress <= 0) {
+        H.progress = 0;
+        if (tNow < HEART_START) { H.state = 'waiting'; H.hold = 0; }
+        else { H.state = 'treeHold'; H.hold = HEART_TREE_HOLD; }
+      }
+    } else if (H.state === 'treeHold') {
+      H.hold -= dt;
+      if (H.hold <= 0) {
+        H.hold = 0;
+        if (tNow < HEART_START) H.state = 'waiting';
+        else H.state = 'toHeart';
+      }
+    }
+    return H.progress;
+  }
+  window.__heart = heartAnim;
+
+  /* ---------------- 手势接管：纯浏览器本地识别（getUserMedia + OpenCV.js + MediaPipe） ---------------- */
+  function stopGestureSession() {
+    const session = gestureSession;
+    gestureSession = null;
+    if (session) {
+      try { session.stop(); } catch { /* 已停止 */ }
+    }
+  }
+  function enableGesture() {
+    const G = gestureAnim;
+    if (CAPTURE || FROZEN || G.enabled) return;
+    if (!window.BrowserGesture) {
+      failGesture('手势识别本地脚本未加载，请刷新页面后重试');
+      return;
+    }
+    const token = ++G.startToken;
+    G.enabled = true;           // 已请求开启；但 active 要等有效首帧与识别器就绪后才置 true
+    G.active = false;           // 权限/准备期间不抢自动循环，也不假报已接管
+    G.ready = false;
+    G.phase = 'starting';
+    G.startDetail = 'permission';
+    G.error = '';
+    G.errorCode = '';
+    G.engaged = false;
+    G.workerPhase = 'idle';
+    G.hands = 0;
+    G.camera = null;
+    G.stats = null;
+    G.skeletonHint = '';
+    stopGestureSession();
+    syncGestureUI();
+    const replay = LOOPBACK_PREVIEW ? QS.get('gestureReplay') : null;
+    const session = window.BrowserGesture.createSession({
+      replay,
+      skeletonCanvas,
+      onProgress(detail) {
+        if (token !== G.startToken || !G.enabled || gestureSession !== session) return;
+        G.startDetail = detail;
+        syncGestureUI();
+      },
+      onReady(info) {
+        if (token !== G.startToken || !G.enabled || gestureSession !== session) return;
+        G.phase = 'active';
+        G.active = true;
+        G.ready = true;
+        G.startDetail = '';
+        if (info.rule) G.rule = String(info.rule);
+        if (Number.isFinite(info.holdMs)) G.holdMs = info.holdMs;
+        if (Number.isFinite(info.graceMs)) G.graceMs = info.graceMs;
+        G.camera = info.camera || { source: info.source || 'camera' };
+        syncGestureUI();
+      },
+      onState(msg) {
+        if (token !== G.startToken || !G.enabled || gestureSession !== session) return;
+        G.engaged = !!msg.engaged;
+        G.workerPhase = String(msg.phase || 'idle');
+        G.hands = Number(msg.hands) || 0;
+        if (msg.rule) G.rule = String(msg.rule);
+        G.skeletonHint = G.hands > 0 ? window.BrowserGesture.hintForReason(msg.reason) : '';
+        syncGestureUI();
+      },
+      onStats(stats) {
+        if (token !== G.startToken || !G.enabled || gestureSession !== session) return;
+        G.stats = stats;
+      },
+      onError(code, message) {
+        if (token !== G.startToken || !G.enabled || gestureSession !== session) return;
+        failGesture(message || '手势识别不可用', token, code);
+      },
+    });
+    gestureSession = session;
+    Promise.resolve(session.start()).catch(error => {
+      if (token !== G.startToken || !G.enabled || gestureSession !== session) return;
+      failGesture(`手势识别启动失败：${error && error.message ? error.message : '未知错误'}`, token, 'start_failed');
+    });
+  }
+  function disableGesture(manual = true) {
+    const G = gestureAnim;
+    if (!G.enabled && G.phase !== 'starting') return;
+    if (manual) G.manualOff = true;
+    G.startToken += 1;
+    const wasActive = G.active;
+    G.enabled = false;
+    G.active = false;
+    G.ready = false;
+    G.phase = 'off';
+    G.startDetail = '';
+    G.error = '';
+    G.errorCode = '';
+    G.engaged = false;
+    G.workerPhase = 'idle';
+    G.hands = 0;
+    G.camera = null;
+    G.stats = null;
+    G.skeletonHint = '';
+    stopGestureSession();
+    if (wasActive) resumeAutoFromGesture(nowT());
+    syncGestureUI();
+  }
+  function failGesture(message, token, code) {
+    const G = gestureAnim;
+    if (token !== undefined && token !== G.startToken) return;
+    G.startToken += 1;
+    const wasActive = G.active;
+    G.enabled = false;
+    G.active = false;
+    G.ready = false;
+    G.phase = 'error';
+    G.startDetail = '';
+    G.error = message || '手势识别不可用';
+    G.errorCode = code || '';
+    G.engaged = false;
+    G.workerPhase = 'idle';
+    G.hands = 0;
+    G.camera = null;
+    G.stats = null;
+    G.skeletonHint = '';
+    stopGestureSession();
+    if (wasActive) resumeAutoFromGesture(nowT());
+    syncGestureUI();
+  }
+  function maybeAutoEnableGesture() {
+    const G = gestureAnim;
+    if (!window.ready || document.hidden || !GESTURE_DEFAULT_ON || G.autoTried || G.manualOff || G.enabled || G.phase !== 'off') return;
+    G.autoTried = true;
+    enableGesture();
+  }
+  if (gestureBtn && !CAPTURE && !FROZEN) {
+    syncGestureUI();
+    gestureBtn.addEventListener('click', () => {
+      if (gestureAnim.enabled) disableGesture();
+      else enableGesture();
+    });
+    window.addEventListener('pagehide', () => disableGesture(false));
+    document.addEventListener('visibilitychange', maybeAutoEnableGesture);
+  } else if (gestureBtn) {
+    gestureBtn.disabled = true;
+  }
+  window.__gesture = gestureAnim;
+  window.__gestureDefaultOn = GESTURE_DEFAULT_ON;
+
+  window.__stats = { count, drawn: particleLayers[qualityStep]?.count ?? count, W, H, SW, SH, SS, cull: CULL, capture: CAPTURE, quality: qualityStep, finished: false };
   window.__dts = new Float32Array(240); window.__dtsN = 0;
 
   /* ---------------- 载入进度（真实阶段） ---------------- */
@@ -2300,15 +2981,17 @@ window.ready = false;
     const dt = Math.min(160, raw);
     lastTs = ts;
     const t = nowT();
+    window.__stats.playT = t;
+    if (!CAPTURE && !FROZEN) heartProgress = stepHeartAnim(dt / 1000, t);
     window.render(t);
     if (window.__dts) window.__dts[window.__dtsN++ % 240] = raw;   // 首轮/次轮帧时间诊断用（不截断）
     if (!booted) bootDone();
-    // 18.6s 影片结束后不停止渲染：只收尾音乐/按钮，渲染循环继续，让树持续旋转
+    // 18.6s 影片结束后不停止渲染，也不在片尾停乐/藏按钮：只标记片尾，祝福与树旋转沿用原时间轴；
+    // 音乐继续播放并在整首结束后回到开头循环，控件在片尾后仍可开关。
     if (!finished && t >= PLAY_SECONDS) {
       finished = true;
-      audioEl.pause();
+      window.__stats.finished = true;
       updateMusicButton();
-      stopAutoResume();
     }
     if (!CAPTURE) governor(dt);
     frameId = requestAnimationFrame(frame);
@@ -2320,32 +3003,41 @@ window.ready = false;
     t0 = performance.now();
     lastTs = 0; emaMs = 16; frames = 0;
     frameId = requestAnimationFrame(frame);
-    if (!finished) void startMusic();
+    void startMusic();
   }
 
-  /* ---------------- 声音：默认开声；自动播放被拦后第一次交互自动恢复一次 ---------------- */
+  /* ---------------- 声音：默认开声；自动播放被拦后第一次交互自动恢复一次；片尾后继续整首循环 ---------------- */
   let musicEnabled = !MUTE;
   let musicPending = false;
   let userMuted = MUTE;          // 用户主动关闭或 ?mute 后，不再自动打开
   let autoResumeArmed = false;   // 自动播放被拦截后，等页面第一次交互自动开声
   let autoResumeUsed = false;    // 自动恢复只尝试一次
+  let musicStarted = false;      // 首次成功起播后，暂停/恢复保持曲内位置，不再按时间轴重定位
   function updateMusicButton() {
     const soundOn = musicEnabled && !audioEl.paused;
     hintEl.textContent = soundOn ? '关闭音乐' : '开启音乐';
     hintEl.setAttribute('aria-pressed', String(soundOn));
-    hintEl.classList.toggle('show', !MUTE && !finished);
+    // 正常页面在片尾后仍保留音乐开关；?mute 与 capture 母带不显示
+    hintEl.classList.toggle('show', !MUTE);
   }
 
   async function startMusic() {
-    if (!musicEnabled || musicPending || !playing || document.hidden || finished) return;
+    if (!musicEnabled || musicPending || !playing || document.hidden) return;
+    if (!audioEl.paused) { updateMusicButton(); return; }
     musicPending = true;
     audioEl.playbackRate = MUSIC_RATE;
     audioEl.volume = 0.55;
     try {
-      if (audioEl.readyState >= 1) audioEl.currentTime = nowT() * MUSIC_RATE;
+      if (!musicStarted) {
+        // 仅首次起播与画面时间轴对齐；此时 nowT≈0 或自动播放解锁后的当前片内时间
+        const dur = Number.isFinite(audioEl.duration) && audioEl.duration > 0.5 ? audioEl.duration : 18.0;
+        const target = (nowT() * MUSIC_RATE) % dur;
+        try { audioEl.currentTime = target; } catch { /* 元数据未就绪时从 0 开始 */ }
+      }
       await audioEl.play();
+      musicStarted = true;
     } catch {
-      if (playing && !document.hidden && !finished) {
+      if (!document.hidden) {
         musicEnabled = false;
         if (!userMuted && !MUTE && !autoResumeUsed) autoResumeArmed = true;
       }
@@ -2363,7 +3055,7 @@ window.ready = false;
   }
 
   function onAutoResume(event) {
-    if (!autoResumeArmed || userMuted || MUTE || finished) return;
+    if (!autoResumeArmed || userMuted || MUTE) return;
     // 点右下角按钮交给按钮自己的 click 处理，避免同一次点击先开后关
     if (event.target instanceof Element && event.target.closest('#hint')) return;
     autoResumeUsed = true;
@@ -2373,6 +3065,8 @@ window.ready = false;
   }
 
   if (!CAPTURE && !FROZEN) {
+    // 仅正常交互页启用整曲循环；自动播放解锁、音乐开关、片尾后播放都复用同一个 audio 元素与控件
+    audioEl.loop = true;
     hintEl.addEventListener('click', () => {
       autoResumeUsed = true;
       stopAutoResume();
@@ -2392,6 +3086,14 @@ window.ready = false;
     window.addEventListener('click', onAutoResume, true);
     audioEl.addEventListener('play', updateMusicButton);
     audioEl.addEventListener('pause', updateMusicButton);
+    audioEl.addEventListener('ended', () => {
+      // 正常情况下 audio.loop 由浏览器无缝回到开头；若浏览器仍触发 ended（例如循环被外部禁用），兜底续播
+      if (audioEl.loop) return;
+      if (musicEnabled && playing && !document.hidden) {
+        try { audioEl.currentTime = 0; } catch { /* 忽略 */ }
+        void audioEl.play().catch(() => {});
+      }
+    });
     document.addEventListener('visibilitychange', () => {
       if (!window.ready) return;
       if (document.hidden) {
@@ -2400,6 +3102,7 @@ window.ready = false;
         cancelAnimationFrame(frameId);
         frameId = 0;
         audioEl.pause();
+        updateMusicButton();
       } else {
         play();
       }
@@ -2480,6 +3183,7 @@ window.ready = false;
     if (FROZEN) { bootDone(); return; }
     play();
     bootDone();
+    maybeAutoEnableGesture();   // 正常本机主页面默认请求启用手势（取得首帧前仅显示正在连接）
   })();
 })();
 </script>
