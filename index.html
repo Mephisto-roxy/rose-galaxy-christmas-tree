@@ -269,7 +269,7 @@
 </div>
 <div id="boot" aria-hidden="true"></div>
 <div id="code">
-  <span class="cl"><span class="cm">/* MERRY CHRISTMAS · 2026 */</span></span>
+  <span class="cl"><span class="cm">/* MERRY CHRISTMAS · 2026 · v10 */</span></span>
   <span class="cl"><span class="kw">const</span> title = <span class="st">"圣夜织梦"</span>;</span>
   <span class="cl"><span class="kw">const</span> scene = <span class="st">"玫瑰星河 · 3D PARTICLE"</span>;</span>
   <span class="cl"><span class="cm">//</span> <span id="gStat">正在铺开星河 · 0%</span><span class="cursor" aria-hidden="true"></span></span>
@@ -289,9 +289,6 @@ window.ready = false;
   // QQ / 微信 / 微博等内置 WebView 与 iOS 设备常使用受限 GPU，默认从更保守档位起步
   const IN_APP_BROWSER = /QQ\/|MQQBrowser|MicroMessenger|Weibo|X5|TBS\/|UCBrowser|DingTalk|AlipayClient/i.test(UA) || window.top !== window;
   const LOW_POWER_DEVICE = IN_APP_BROWSER || IOS_DEVICE;
-  // iOS / 内置 WebView：WebKit 对索引点精灵（drawElements POINTS）渲染不稳，改用非索引 drawArrays
-  const APPLE_WEBKIT = IOS_DEVICE || (/Safari/i.test(UA) && !/Chrome|Chromium|CriOS|FxiOS|Edg|OPR|Android/i.test(UA));
-  const USE_DIRECT_POINTS = LOW_POWER_DEVICE || APPLE_WEBKIT;
   const MUTE = QS.has('mute');
   const NOWARM = QS.has('nowarm');   // 诊断用：跳过预热，对比首轮顿挫
   const FROZEN = QS.has('frozen');   // 只测性能/截图时用，不启动播放循环
@@ -453,7 +450,7 @@ window.ready = false;
   });
   const bootWatchdog = setTimeout(() => {
     if (!window.ready && !fallbackShown) showFallback('加载超时，已切换为轻量版圣诞树，请刷新页面重试 3D');
-  }, 18000);
+  }, 25000);
 
   const canvas = document.getElementById('gl');
   const gl = canvas.getContext('webgl2', {
@@ -477,15 +474,16 @@ window.ready = false;
   const T0 = 1.6;   // 撞击/点火时刻：原版写死 1.0s，片头放慢后推迟到 1.6s（2.5s 之后的编排不变）
   const DPR = Math.min(Math.max(window.devicePixelRatio || 1, 1), 2.5);
   const BUDGET = 0.95e6;        // 手机档像素预算上限；桌面档见 computeSize
-  const STEP_OVR = QS.has('step') ? Math.max(0, Math.min(4, parseInt(QS.get('step'), 10) || 0)) : -1;
-  let qualityStep = CAPTURE ? 0 : STEP_OVR >= 0 ? STEP_OVR : LOW_POWER_DEVICE ? 3 : SMALL ? 2 : 1;
+  const STEP_OVR = QS.has('step') ? Math.max(0, Math.min(3, parseInt(QS.get('step'), 10) || 0)) : -1;
+  // 与第一版保持一致：手机/内置浏览器从档位 2 起步（40% 粒子、不剔除大粒子、0.86 分辨率）
+  let qualityStep = CAPTURE ? 0 : STEP_OVR >= 0 ? STEP_OVR : SMALL ? 2 : 1;
 
   // 软件光栅（无 GPU 的内嵌 WebView / 省电模式 / 远程桌面）按保守档起步，避免首帧几秒不动
   try {
     const dbg = gl.getExtension('WEBGL_debug_renderer_info');
     if (dbg && STEP_OVR < 0 && !CAPTURE) {
       const r = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
-      if (/SwiftShader|Software|llvmpipe|Basic Render|Mali-4|Adreno \(TM\) [3-5]/i.test(r)) qualityStep = 3;
+      if (/SwiftShader|Software|llvmpipe|Basic Render|Mali-4|Adreno \(TM\) [3-5]/i.test(r)) qualityStep = 2;
     }
   } catch (e) {}
 
@@ -494,9 +492,9 @@ window.ready = false;
     const vw = Math.max(240, window.innerWidth || 1024);
     const vh = Math.max(240, window.innerHeight || 768);
     const qMul = qOverride > 0 ? qOverride : 1;
-    const base = (SMALL || LOW_POWER_DEVICE) ? BUDGET : 2.3e6;   // 桌面 2.3MP / 手机与内置浏览器 0.95MP
+    const base = SMALL ? BUDGET : 2.3e6;                  // 桌面 2.3MP / 手机 0.95MP
     const budget = base * qMul * qMul * Math.pow(0.78, qualityStep);
-    const resolutionCap = [DPR, Math.min(DPR, 1.0), 0.86, 0.70, 0.56][qualityStep];
+    const resolutionCap = [DPR, Math.min(DPR, 1.0), 0.86, 0.70][qualityStep];
     let s = Math.min(resolutionCap, Math.sqrt(budget / (vw * vh)));
     s = Math.max(s, 0.45);
     return { W: Math.round(vw * s), H: Math.round(vh * s), SS: 1.0 };
@@ -587,6 +585,7 @@ window.ready = false;
       texType = gl.UNSIGNED_BYTE;
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
     }
     return { fb, tex, w, h };
   }
@@ -2340,11 +2339,11 @@ window.ready = false;
   bindAttr(2, metas, 4);
   bindAttr(3, heartPositions, 3); heartPositions.length = 0;
   const particleLayers = [null];
-  if (!CAPTURE && !USE_DIRECT_POINTS) {
+  if (!CAPTURE) {
     // Stable, nested samples keep the branch, ribbon and background distributions intact.
-    const limits = [0.62, 0.40, 0.25, 0.12];
+    const limits = [0.62, 0.40, 0.25];
     const reduced = limits.map(() => new Uint32Array(count));
-    const lengths = [0, 0, 0, 0];
+    const lengths = [0, 0, 0];
     for (let i = 0; i < count; i++) {
       const kind = metas[i * 4 + 2];
       const feature = kind === 2 || kind === 4 || kind === 5;
@@ -2519,7 +2518,7 @@ window.ready = false;
     }
   }
 
-  const FLARE_BASE = (SMALL || LOW_POWER_DEVICE) && !CAPTURE ? [1.4, 2.8, 5.2] : [1.1, 1.9, 3.1, 4.8, 7.2];
+  const FLARE_BASE = SMALL && !CAPTURE ? [1.4, 2.8, 5.2] : [1.1, 1.9, 3.1, 4.8, 7.2];
   function flareSteps() {
     if (qualityStep >= 2) return [1.9];
     if (qualityStep === 1) return [1.3, 2.9];
@@ -2608,7 +2607,7 @@ window.ready = false;
     renderHealth.nextAt = t + 1.3;
     renderHealth.checks++;
     let share = 0;
-    try { share = sampleBrightShare(); } catch { return; }
+    try { share = sampleBrightShare(); } catch { share = 0; }
     renderHealth.shares.push(+share.toFixed(4));
     if (share >= 0.012) { renderHealth.passed = true; return; }
     if (renderHealth.checks >= 3 || t >= TD) {
@@ -2682,7 +2681,7 @@ window.ready = false;
       gl.uniformMatrix4fv(U(partProg, 'uVP'), false, vp);
       gl.uniform3f(U(partProg, 'uCrownRight'), view[0], view[4], view[8]);
       gl.uniform3f(U(partProg, 'uCrownUp'), view[1], view[5], view[9]);
-      gl.uniform1f(U(partProg, 'uParticleScale'), [1.0, 1.09, 1.18, 1.27, 1.36][level]);
+      gl.uniform1f(U(partProg, 'uParticleScale'), [1.0, 1.09, 1.18, 1.27][level]);
       gl.uniform1f(U(partProg, 'uTime'), t);
       gl.uniform1f(U(partProg, 'uHeight'), SH);
       gl.uniform1f(U(partProg, 'uBeatPulse'), beatPulse);
@@ -2695,12 +2694,11 @@ window.ready = false;
       gl.uniform1f(U(partProg, 'uTW'), T_SPIRAL);
       gl.uniform1f(U(partProg, 'uMorph'), heartProgress);
       gl.uniform1f(U(partProg, 'uReflect'), reflect);
-      const layer = (!USE_DIRECT_POINTS && !CAPTURE) ? particleLayers[level] : null;
+      const layer = particleLayers[level];
       if (layer) {
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, layer.buffer);
         gl.drawElements(gl.POINTS, layer.count, gl.UNSIGNED_INT, 0);
       } else {
-        // 非索引直接绘制：母带模式与 iOS/内置浏览器统一走这条稳定路径
         gl.drawArrays(gl.POINTS, 0, count);
       }
     }
@@ -3114,7 +3112,7 @@ window.ready = false;
   window.__gesture = gestureAnim;
   window.__gestureDefaultOn = GESTURE_DEFAULT_ON;
   window.__renderHealth = renderHealth;
-  window.__useDirectPoints = USE_DIRECT_POINTS;
+  window.__build = 'v10';
 
   window.__stats = { count, drawn: particleLayers[qualityStep]?.count ?? count, W, H, SW, SH, SS, cull: CULL, capture: CAPTURE, quality: qualityStep, finished: false };
   window.__dts = new Float32Array(240); window.__dtsN = 0;
@@ -3172,10 +3170,10 @@ window.ready = false;
 
   // Frame time controls the point budget, render resolution and bloom work together.
   function governor(dtMs) {
-    if (STEP_OVR >= 0 || qualityStep >= 4) return;
+    if (STEP_OVR >= 0 || qualityStep >= 3) return;
     emaMs = emaMs * 0.88 + dtMs * 0.12;
     frames++;
-    if (frames >= 12 && (frames % 12 === 0 || emaMs > 55) && emaMs > 28) {
+    if (frames >= 12 && (frames % 12 === 0 || emaMs > 65) && emaMs > 34) {
       qualityStep++;
       CULL = qualityStep >= 3 ? 1 : 0;
       applySize(true);
@@ -3373,7 +3371,7 @@ window.ready = false;
     }
     // 用预热实测帧时间定档：进播放后就不再改尺寸，避免播到一半重建 FBO 造成顿挫
     if (!CAPTURE && STEP_OVR < 0 && worst > 0) {
-      const need = worst > 72 ? 4 : worst > 50 ? 3 : worst > 30 ? 2 : worst > 20 ? 1 : 0;
+      const need = worst > 55 ? 3 : worst > 34 ? 2 : worst > 22 ? 1 : 0;
       if (need > qualityStep) {
         qualityStep = need;
         CULL = qualityStep >= 3 ? 1 : 0;
