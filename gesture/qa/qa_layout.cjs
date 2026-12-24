@@ -48,6 +48,92 @@ const VIEWPORTS = [
         `${name}: error note does not overlap code or toggles`, { note: s.rects.note, code: s.rects.code });
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
       pass(!overflow, `${name}: no horizontal overflow`);
+      // 竖屏与窄屏：终章祝福语不能与右下角音乐按钮重叠；代码文字与开关留出安全间距
+      const finaleRects = await page.evaluate(() => {
+        const greeting = document.getElementById('greeting');
+        const hint = document.getElementById('hint');
+        const prevOpacity = greeting.style.opacity;
+        greeting.style.opacity = '1';
+        const range = document.createRange();
+        range.selectNodeContents(greeting);
+        const glyph = range.getBoundingClientRect();
+        greeting.style.opacity = prevOpacity;
+        const wasShown = hint.classList.contains('show');
+        hint.classList.add('show');
+        const hb = hint.getBoundingClientRect();
+        if (!wasShown) hint.classList.remove('show');
+        const r = el => { const b = el.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; };
+        return {
+          glyph: { x: glyph.x, y: glyph.y, w: glyph.width, h: glyph.height },
+          hint: { x: hb.x, y: hb.y, w: hb.width, h: hb.height },
+          code: r(document.getElementById('code')),
+          morph: r(document.getElementById('morph-toggle')),
+          gest: r(document.getElementById('gesture-toggle')),
+        };
+      });
+      pass(!overlap(finaleRects.glyph, finaleRects.hint), `${name}: greeting glyphs do not overlap music button`, finaleRects);
+      if (w <= 720) {
+        const gap = Math.min(finaleRects.morph.y, finaleRects.gest.y) - (finaleRects.code.y + finaleRects.code.h);
+        pass(gap >= 8, `${name}: toggles leave >=8px gap below code block`, { gap, code: finaleRects.code, morph: finaleRects.morph });
+      }
+      // 竖屏/窄屏：相机后撤适配后，终章树应完整入画，不贴边裁切
+      const framing = await page.evaluate(() => {
+        const c = document.getElementById('gl');
+        const gl = c.getContext('webgl2');
+        if (!gl) return null;
+        const W = c.width, H = c.height;
+        const buf = new Uint8Array(W * H * 4);
+        window.render(22);
+        gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+        const cols = new Int32Array(W);
+        let lit = 0, edge = 0;
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+          const i = (y * W + x) * 4;
+          if (buf[i] + buf[i + 1] + buf[i + 2] > 360) {
+            lit++; cols[x]++;
+            if (x < W * 0.02 || x > W * 0.98 || y < H * 0.02 || y > H * 0.98) edge++;
+          }
+        }
+        let peak = 0;
+        for (const v of cols) if (v > peak) peak = v;
+        const thresh = Math.max(1, peak * 0.02);
+        let minX = W, maxX = -1;
+        for (let x = 0; x < W; x++) if (cols[x] >= thresh) { if (x < minX) minX = x; if (x > maxX) maxX = x; }
+        return { W, H, left: minX / W, right: maxX / W, edgeShare: edge / Math.max(1, lit), lit };
+      });
+      if (framing && w < h) {
+        pass(framing.lit > 0 && framing.left >= 0.015 && framing.right <= 0.97 && framing.edgeShare < 0.01,
+          `${name}: finale tree fits portrait frame without edge clipping`, framing);
+      }
+      // 竖屏 iPhone：等到自动爱心阶段再测一次爱心是否完整入画
+      if (name === 'iphone') {
+        await page.waitForFunction(() => window.__heart && window.__heart.progress >= 0.995, null, { timeout: 60000, polling: 100 });
+        const heartFrame = await page.evaluate(() => {
+          const c = document.getElementById('gl');
+          const gl = c.getContext('webgl2');
+          window.render(window.__stats.playT);
+          const W = c.width, H = c.height;
+          const buf = new Uint8Array(W * H * 4);
+          gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+          const cols = new Int32Array(W);
+          let lit = 0, edge = 0;
+          for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+            const i = (y * W + x) * 4;
+            if (buf[i] + buf[i + 1] + buf[i + 2] > 360) {
+              lit++; cols[x]++;
+              if (x < W * 0.02 || x > W * 0.98 || y < H * 0.02 || y > H * 0.98) edge++;
+            }
+          }
+          let peak = 0;
+          for (const v of cols) if (v > peak) peak = v;
+          const thresh = Math.max(1, peak * 0.02);
+          let minX = W, maxX = -1;
+          for (let x = 0; x < W; x++) if (cols[x] >= thresh) { if (x < minX) minX = x; if (x > maxX) maxX = x; }
+          return { W, H, left: minX / W, right: maxX / W, edgeShare: edge / Math.max(1, lit), lit };
+        });
+        pass(heartFrame.lit > 0 && heartFrame.left >= 0.015 && heartFrame.right <= 0.97 && heartFrame.edgeShare < 0.01,
+          `${name}: auto heart fits portrait frame without edge clipping`, heartFrame);
+      }
       if (w === 390 || w === 320) await page.screenshot({ path: path.join(SHOTS, `layout-${name}-error-note.png`) });
       pass(issues.length === 0, `${name}: no console issues`, issues);
       await ctx.close();

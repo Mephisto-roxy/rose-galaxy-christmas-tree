@@ -218,8 +218,11 @@
   #hand-skeleton[data-state="holding"] #skeleton-status { color: #ffd6ee; }
   body.capture #morph-controls { display: none; }
   @media (max-width: 720px) {
+    /* 竖屏手机：祝福语上移，给右下角音乐按钮留出空间，避免两者重叠 */
+    #greeting { bottom: max(12vh, 78px); }
     #morph-controls {
-      top: calc(env(safe-area-inset-top) + 106px);
+      /* 代码风文字在窄屏为 5 行（约 85px 高），顶部留出安全间距，字体差异时也不重叠 */
+      top: calc(env(safe-area-inset-top) + 122px);
       right: max(14px, env(safe-area-inset-right));
       gap: 8px;
     }
@@ -2557,11 +2560,12 @@ window.ready = false;
     else if (t > 0.05) codeEl.classList.add('hidden');
   }
 
-  // 竖屏 / 窄屏：相机整体后撤 + 收敛横向偏移，保证整棵树入画；16:9 及更宽时原样返回
+  // 竖屏 / 窄屏：相机沿视线整体后撤 + 收敛横向偏移，使横向构图与 16:9 参考画幅一致，
+  // 保证整棵树与爱心在手机上完整入画（旧上限 2.3 倍在 9:19.5 竖屏仍会裁掉两侧）；16:9 及更宽时原样返回
   function fitCamera(cam, aspect) {
     const REF = 16 / 9;
     if (aspect >= REF - 1e-3) return cam;
-    const f = Math.min(2.3, Math.pow(REF / aspect, 0.82));
+    const f = Math.min(5.2, REF / aspect);
     const kx = Math.min(1, Math.max(0.24, aspect / REF));
     const cx = cam.lookX * kx;
     const dx = cam.eye[0] - cam.lookX;
