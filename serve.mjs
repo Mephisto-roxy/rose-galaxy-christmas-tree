@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 
 const mimeTypes = new Map([
   ['/index.html', 'text/html; charset=utf-8'],
+  ['/v11.html', 'text/html; charset=utf-8'],
   ['/classic.html', 'text/html; charset=utf-8'],
   ['/app.js', 'text/javascript; charset=utf-8'],
   ['/rose-aurora.js', 'text/javascript; charset=utf-8'],

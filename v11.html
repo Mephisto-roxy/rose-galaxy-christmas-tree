@@ -1,0 +1,3456 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<!-- 上游《鎏金星河 · 圣夜织梦》粒子场景及 scsunchen 播放优化：
+     https://github.com/scsunchen/particle-xmas-tree/blob/main/index.html
+     本地改编：玫瑰调色、粒子爱心、原创八音盒配乐。保留原始粒子场景作者与上游出处。 -->
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#010205">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="format-detection" content="telephone=no">
+<title>玫瑰星河 · 圣夜织梦</title>
+<link rel="icon" href="data:,">
+<script>
+  if (/^#g=/.test(location.hash)) location.replace("classic.html" + location.search + location.hash);
+</script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden; background: #010205;
+    -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none;
+    -webkit-text-size-adjust: 100%;
+  }
+  /* 播放模式：舞台就是整个视口（不再写死 1920×1080，杜绝 CSS 拉伸变形） */
+  #stage {
+    position: fixed; left: 0; top: 0;
+    width: 100%; height: 100%;
+    transform-origin: 50% 50%;
+    background: #010205;
+  }
+  /* 母带模式：保留 1920×1080 舞台，由 JS 等比缩放，画面与旧版逐帧一致 */
+  body.capture #stage {
+    left: 50%; top: 50%;
+    width: 1920px; height: 1080px;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+  /* 入场：全屏载入底色（自动进入，不拦点击；文字由左上角 #code 承载） */
+  #boot {
+    position: fixed; inset: 0; z-index: 20;
+    background: radial-gradient(130% 92% at 50% 40%, #0b0b14 0%, #05050a 46%, #010205 100%);
+    opacity: 1; transition: opacity 0.75s ease;
+  }
+  #boot.done { opacity: 0; pointer-events: none; }
+
+  /* 左上角祝福文字：参考 christmas-for-you 的代码风等宽排版
+     （小字号 monospace、低亮度粉色；封面阶段显示，播放中隐去避免压住树，终章随祝福一起淡入） */
+  #code {
+    position: fixed; z-index: 25;
+    left: max(clamp(18px, 4vw, 56px), env(safe-area-inset-left));
+    top: max(clamp(18px, 6vh, 56px), env(safe-area-inset-top));
+    margin: 0; padding: 0 0 0 13px;
+    border-left: 1px solid rgba(236, 164, 204, 0.16);
+    max-width: min(48vw, 360px);
+    font-family: ui-monospace, "SFMono-Regular", "Cascadia Mono", "Cascadia Code", Consolas, "Liberation Mono", Menlo, "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", monospace;
+    font-size: 12px; line-height: 1.85; font-weight: 400; letter-spacing: 0.01em;
+    color: var(--code-base); text-align: left;
+    text-shadow: 0 1px 10px rgba(1, 2, 5, 0.85);
+    pointer-events: none; user-select: none; -webkit-user-select: none;
+    counter-reset: cln;
+    --code-dim: rgba(186, 146, 172, 0.42);
+    --code-base: rgba(216, 170, 198, 0.64);
+    --code-key: rgba(230, 146, 190, 0.72);
+    --code-hi: rgba(242, 190, 218, 0.8);
+    opacity: 1; transform: translateY(0);
+    transition: opacity 1.1s ease, transform 1.1s ease;
+  }
+  #code.hidden { opacity: 0; transform: translateY(-6px); }
+  #code .cl { display: block; position: relative; padding-left: 2.5em; }
+  #code .cl::before {
+    counter-increment: cln;
+    content: counter(cln, decimal-leading-zero);
+    position: absolute; left: 0; top: 0;
+    color: var(--code-dim); font-variant-numeric: tabular-nums;
+  }
+  #code .cl.bare::before { content: ""; counter-increment: none; }
+  #code .cm { color: var(--code-dim); }
+  #code .kw { color: var(--code-key); }
+  #code .st { color: var(--code-hi); }
+  #code #gStat { color: var(--code-base); }
+  #code .cursor {
+    display: inline-block; width: 0.5em; height: 1.02em;
+    margin-left: 0.34em; vertical-align: -0.16em;
+    background: var(--code-hi);
+    animation: code-blink 1.2s steps(1, end) infinite;
+  }
+  @keyframes code-blink { 0%, 52% { opacity: 1; } 53%, 100% { opacity: 0; } }
+  #code .g-bar {
+    display: inline-block; vertical-align: middle;
+    width: clamp(132px, 22vw, 210px); height: 2px; border-radius: 2px;
+    background: rgba(236, 164, 204, 0.13); overflow: hidden;
+  }
+  #code .g-bar i {
+    display: block; width: 0%; height: 100%;
+    background: linear-gradient(90deg, rgba(196, 108, 158, 0.62), rgba(240, 170, 208, 0.82));
+    transition: width 0.4s ease;
+  }
+  @media (max-width: 720px) {
+    #code {
+      left: max(16px, env(safe-area-inset-left));
+      top: max(16px, env(safe-area-inset-top));
+      padding-left: 10px; max-width: calc(100vw - 32px);
+      font-size: 10px; line-height: 1.7;
+    }
+    #code .cl { padding-left: 2.3em; }
+    #code .g-bar { width: clamp(112px, 36vw, 160px); }
+  }
+  #hint {
+    position: fixed; z-index: 15;
+    right: max(16px, env(safe-area-inset-right));
+    bottom: max(16px, env(safe-area-inset-bottom));
+    font: 300 13px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif;
+    letter-spacing: 0.16em; color: rgba(253, 215, 236, 0.8);
+    border: 1px solid rgba(237, 164, 208, 0.32); border-radius: 999px;
+    padding: 9px 16px; cursor: pointer; background: rgba(10, 10, 14, 0.55);
+    backdrop-filter: blur(6px); display: none;
+  }
+  #hint.show { display: block; }
+  #greeting {
+    position: absolute; left: 0; right: 0; bottom: max(7vh, 36px);
+    margin: 0; padding: 0 18px; text-align: center; pointer-events: none;
+    font: 400 clamp(44px, 7.4vw, 92px)/1.15 'Great Vibes', 'French Script MT', 'Monotype Corsiva', 'Apple Chancery', 'Segoe Script', cursive;
+    color: #fff; text-shadow: 0 0 16px rgba(255, 172, 221, 0.74), 0 3px 22px #1b0617;
+    opacity: 0;
+  }
+  @media (max-width: 400px) { #greeting { font-size: clamp(32px, 10vw, 44px); } }
+  #hint:focus-visible { outline: 2px solid #ffcee8; outline-offset: 3px; }
+  /* 自动切换/手势控制：沿用胶囊玻璃质感与玫瑰粉描边；桌面在右上角，窄屏放在左上代码文字下方靠右，避开代码文字、音乐按钮与底部祝福语 */
+  #morph-controls {
+    position: fixed; z-index: 26;
+    top: max(18px, env(safe-area-inset-top));
+    right: max(20px, env(safe-area-inset-right));
+    display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+    max-width: calc(100vw - 24px);
+    pointer-events: none;
+  }
+  #morph-controls > * { pointer-events: auto; }
+  .ctl-toggle {
+    display: inline-flex; align-items: center; gap: 9px;
+    padding: 8px 14px 8px 10px;
+    font: 400 12px/1.2 "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    letter-spacing: 0.1em;
+    color: rgba(253, 215, 236, 0.86);
+    background: rgba(10, 10, 14, 0.55);
+    border: 1px solid rgba(237, 164, 208, 0.32);
+    border-radius: 999px;
+    cursor: pointer;
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+    -webkit-tap-highlight-color: transparent;
+    transition: border-color .25s ease, background-color .25s ease, color .25s ease;
+  }
+  .ctl-toggle:hover { border-color: rgba(255, 206, 232, 0.62); }
+  .ctl-toggle:focus-visible { outline: 2px solid #ffcee8; outline-offset: 3px; }
+  .ctl-toggle .sw-track {
+    position: relative; flex: none; width: 28px; height: 16px; border-radius: 999px;
+    background: rgba(237, 164, 208, 0.14);
+    box-shadow: inset 0 0 0 1px rgba(237, 164, 208, 0.34);
+    transition: background-color .25s ease, box-shadow .25s ease;
+  }
+  .ctl-toggle .sw-knob {
+    position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%;
+    background: rgba(216, 170, 198, 0.72);
+    transition: transform .28s cubic-bezier(.22,.8,.24,1), background-color .25s ease, box-shadow .25s ease, opacity .25s ease;
+  }
+  .ctl-toggle[aria-checked="true"] .sw-track {
+    background: linear-gradient(90deg, rgba(196, 108, 158, 0.72), rgba(240, 170, 208, 0.82));
+    box-shadow: inset 0 0 0 1px rgba(255, 206, 232, 0.55), 0 0 12px rgba(240, 170, 208, 0.28);
+  }
+  .ctl-toggle[aria-checked="true"] .sw-knob {
+    transform: translateX(12px);
+    background: #fff3fa;
+    box-shadow: 0 0 8px rgba(255, 206, 232, 0.7);
+  }
+  .ctl-toggle .sw-state {
+    min-width: 1.4em; text-align: right; font-variant-numeric: tabular-nums;
+    color: rgba(216, 170, 198, 0.62); transition: color .25s ease;
+  }
+  .ctl-toggle[aria-checked="true"] .sw-state { color: rgba(255, 224, 242, 0.96); }
+  .ctl-toggle[data-busy="true"] { cursor: progress; }
+  .ctl-toggle[data-busy="true"] .sw-knob { opacity: 0.72; }
+  #gesture-note {
+    margin: 0; max-width: min(320px, calc(100vw - 28px));
+    padding: 7px 11px; border-radius: 12px;
+    font: 400 11px/1.55 "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    letter-spacing: 0.04em; text-align: right;
+    color: rgba(253, 222, 238, 0.9);
+    background: rgba(10, 10, 14, 0.6);
+    border: 1px solid rgba(237, 164, 208, 0.24);
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  }
+  #gesture-note[hidden] { display: none; }
+  #gesture-note[data-tone="active"] { border-color: rgba(255, 186, 222, 0.5); color: rgba(255, 235, 245, 0.96); }
+  #gesture-note[data-tone="error"] { border-color: rgba(255, 150, 160, 0.55); color: rgba(255, 214, 218, 0.96); }
+  #hand-skeleton {
+    display: none; flex-direction: column; gap: 6px;
+    width: min(218px, calc(50vw - 18px)); padding: 9px; border-radius: 16px;
+    background: rgba(10, 10, 14, 0.68);
+    border: 1px solid rgba(237, 164, 208, 0.34);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.36);
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+    pointer-events: none;
+  }
+  #hand-skeleton[data-visible="true"] { display: flex; }
+  #skeleton-canvas {
+    position: static; display: block; width: 100%; height: auto; border-radius: 10px;
+    background: rgba(16, 14, 24, 0.72);
+    border: 1px solid rgba(237, 164, 208, 0.18);
+  }
+  #skeleton-status {
+    font: 400 11px/1.45 "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    text-align: right;
+    color: rgba(253, 222, 238, 0.94);
+    min-height: 1.4em;
+  }
+  #hand-skeleton[data-state="arming"] #skeleton-status { color: #ffe6b0; }
+  #hand-skeleton[data-state="holding"] #skeleton-status { color: #ffd6ee; }
+  body.capture #morph-controls { display: none; }
+  @media (max-width: 720px) {
+    /* 竖屏手机：祝福语上移，给右下角音乐按钮留出空间，避免两者重叠 */
+    #greeting { bottom: max(12vh, 78px); }
+    #morph-controls {
+      /* 代码风文字在窄屏为 5 行（约 85px 高），顶部留出安全间距，字体差异时也不重叠 */
+      top: calc(env(safe-area-inset-top) + 122px);
+      right: max(14px, env(safe-area-inset-right));
+      gap: 8px;
+    }
+    #hand-skeleton { width: min(166px, calc(50vw - 14px)); padding: 7px; }
+    #morph-controls .ctl-toggle {
+      min-height: 44px; padding: 10px 13px 10px 11px; gap: 8px;
+      font-size: 11px; letter-spacing: 0.06em;
+    }
+    #gesture-note { font-size: 10.5px; padding: 6px 10px; }
+  }
+  /* 横屏手机（如 844×390）：保持右上角桌面排布，但给足触控高度 */
+  @media (max-width: 900px) and (max-height: 500px) {
+    #hand-skeleton { width: min(166px, 38vh); padding: 7px; }
+    #morph-controls .ctl-toggle {
+      min-height: 44px; padding: 10px 13px 10px 11px; gap: 8px;
+      font-size: 11px; letter-spacing: 0.06em;
+    }
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+<canvas id="gl"></canvas>
+<h1 id="greeting" lang="en">Merry Christmas!</h1>
+</div>
+<audio id="bgm" src="winter-music.wav" preload="auto" playsinline webkit-playsinline></audio>
+<button id="hint" type="button" aria-pressed="false">开启音乐</button>
+<div id="morph-controls" role="group" aria-label="画面显示控制">
+  <button id="morph-toggle" class="ctl-toggle" type="button" role="switch" aria-checked="true" aria-label="自动切换树与爱心">
+    <span class="sw-track" aria-hidden="true"><span class="sw-knob"></span></span>
+    <span class="sw-label">自动切换树与爱心</span>
+    <span class="sw-state" id="morphState" aria-hidden="true">开</span>
+  </button>
+  <button id="gesture-toggle" class="ctl-toggle" type="button" role="switch" aria-checked="false" aria-label="手势比心（开启摄像头）">
+    <span class="sw-track" aria-hidden="true"><span class="sw-knob"></span></span>
+    <span class="sw-label">手势比心</span>
+    <span class="sw-state" id="gestureState" aria-hidden="true">关</span>
+  </button>
+  <p id="gesture-note" role="status" aria-live="polite" hidden></p>
+  <div id="hand-skeleton" data-visible="false" data-state="idle" role="group" aria-label="手部骨架预览">
+    <canvas id="skeleton-canvas" width="336" height="252" aria-hidden="true"></canvas>
+    <span id="skeleton-status">未检测到手</span>
+  </div>
+</div>
+<div id="boot" aria-hidden="true"></div>
+<div id="code">
+  <span class="cl"><span class="cm">/* MERRY CHRISTMAS · 2026 · v11 */</span></span>
+  <span class="cl"><span class="kw">const</span> title = <span class="st">"圣夜织梦"</span>;</span>
+  <span class="cl"><span class="kw">const</span> scene = <span class="st">"玫瑰星河 · 3D PARTICLE"</span>;</span>
+  <span class="cl"><span class="cm">//</span> <span id="gStat">正在铺开星河 · 0%</span><span class="cursor" aria-hidden="true"></span></span>
+  <span class="cl bare"><span class="g-bar" aria-hidden="true"><i id="gBar"></i></span></span>
+</div>
+<script src="./gesture/browser_gesture.js"></script>
+<script>
+window.ready = false;
+
+(async function() {
+  if (/^#g=/.test(location.hash)) return;
+  const QS = new URLSearchParams(location.search);
+  const CAPTURE = QS.has('capture');                 // ?capture=1 → 渲染母带：1080p + 1.5x 超采样，行为与旧版一致
+  const UA = navigator.userAgent || '';
+  const IOS_DEVICE = /iPhone|iPad|iPod/i.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const SMALL = matchMedia('(max-width: 900px)').matches || /Mobi|Android|iPhone|iPad/i.test(UA);
+  // QQ / 微信 / 微博等内置 WebView 与 iOS 设备常使用受限 GPU，默认从更保守档位起步
+  const IN_APP_BROWSER = /QQ\/|MQQBrowser|MicroMessenger|Weibo|X5|TBS\/|UCBrowser|DingTalk|AlipayClient/i.test(UA) || window.top !== window;
+  const LOW_POWER_DEVICE = IN_APP_BROWSER || IOS_DEVICE;
+  // iOS / 内置 WebView：WebKit 对索引点精灵（drawElements POINTS）渲染不稳，改用非索引 drawArrays + 精简顶点子集
+  const APPLE_WEBKIT = IOS_DEVICE || (/Safari/i.test(UA) && !/Chrome|Chromium|CriOS|FxiOS|Edg|OPR|Android/i.test(UA));
+  const USE_DIRECT_POINTS = LOW_POWER_DEVICE || APPLE_WEBKIT;
+  const MUTE = QS.has('mute');
+  const NOWARM = QS.has('nowarm');   // 诊断用：跳过预热，对比首轮顿挫
+  const FROZEN = QS.has('frozen');   // 只测性能/截图时用，不启动播放循环
+  // 手势默认开启边界：仅本机回环地址上的正常主页面（capture / frozen / classic / 非本机页面保持关闭）
+  const LOOPBACK_PREVIEW = ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(location.hostname)
+    && (location.protocol === 'http:' || location.protocol === 'https:');
+  const GESTURE_DEFAULT_ON = LOOPBACK_PREVIEW && window.top === window && !CAPTURE && !FROZEN
+    && QS.get('gesture') !== 'off' && !QS.has('nogesture');
+
+  let fallbackShown = false;
+  function showFallback(reason) {
+    if (fallbackShown) return;
+    fallbackShown = true;
+    window.__fallback = true;
+    const boot = document.getElementById('boot');
+    if (boot) boot.remove();
+    const code = document.getElementById('code');
+    if (code) code.style.display = 'none';
+    const controls = document.getElementById('morph-controls');
+    if (controls) controls.style.display = 'none';
+    const stage = document.getElementById('stage');
+    if (stage) stage.style.display = 'none';
+    try { window.dispatchEvent(new Event('pagehide')); } catch { /* 忽略 */ }
+    const fb = document.createElement('div');
+    fb.id = 'fallback';
+    fb.style.cssText = 'position:fixed;inset:0;z-index:10;background:radial-gradient(120% 90% at 50% 38%, #120a16 0%, #05050a 55%, #010205 100%);overflow:hidden;';
+    const fc = document.createElement('canvas');
+    fc.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;';
+    fb.appendChild(fc);
+    const note = document.createElement('div');
+    note.textContent = reason || '当前设备无法启用 3D 粒子加速，已切换为轻量版圣诞树';
+    note.style.cssText = 'position:absolute;left:50%;top:max(14px, env(safe-area-inset-top));transform:translateX(-50%);max-width:92vw;padding:7px 12px;border-radius:999px;background:rgba(10,10,14,.62);border:1px solid rgba(237,164,208,.28);color:rgba(253,222,238,.86);font:400 11px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;letter-spacing:.04em;text-align:center;pointer-events:none;z-index:2;';
+    fb.appendChild(note);
+    document.body.appendChild(fb);
+
+    const ctx = fc.getContext('2d');
+    if (!ctx) return;
+    let w = 1, h = 1, dpr = 1;
+    function resizeFallback() {
+      dpr = Math.min(window.devicePixelRatio || 1, LOW_POWER_DEVICE ? 1.5 : 2);
+      w = Math.max(1, window.innerWidth || 1);
+      h = Math.max(1, window.innerHeight || 1);
+      fc.width = Math.round(w * dpr);
+      fc.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    resizeFallback();
+    window.addEventListener('resize', resizeFallback);
+
+    let seed = 20261225;
+    const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+    const pts = [];
+    const fbCount = LOW_POWER_DEVICE ? 700 : 1400;
+    for (let i = 0; i < fbCount; i++) {
+      const u = Math.pow(rnd(), 0.72);
+      const maxR = 0.04 + u * 0.30;
+      const rad = Math.sqrt(rnd()) * maxR;
+      const ang = rnd() * Math.PI * 2;
+      pts.push({ x: Math.cos(ang) * rad, y: 0.22 + u * 0.64, z: Math.sin(ang) * rad, s: 0.8 + rnd() * 1.8, ph: rnd() * 6.283, c: rnd() });
+    }
+    for (let i = 0; i < 40; i++) {
+      pts.push({ x: (rnd() - 0.5) * 0.03, y: 0.84 + rnd() * 0.10, z: (rnd() - 0.5) * 0.03, s: 1.2 + rnd() * 1.4, ph: rnd() * 6.283, c: 0.98 });
+    }
+    const stars = Array.from({ length: LOW_POWER_DEVICE ? 60 : 120 }, () => ({ x: rnd(), y: rnd() * 0.8, s: 0.5 + rnd() * 1.2, ph: rnd() * 6.283 }));
+    const started = performance.now();
+    function drawFallback() {
+      if (fallbackShown === false) return;
+      const t = (performance.now() - started) / 1000;
+      const W = w, H = h;
+      ctx.clearRect(0, 0, W, H);
+      const grd = ctx.createRadialGradient(W * 0.5, H * 0.86, 0, W * 0.5, H * 0.86, Math.max(W, H) * 0.5);
+      grd.addColorStop(0, 'rgba(190, 80, 140, 0.18)');
+      grd.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grd;
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalCompositeOperation = 'lighter';
+      for (const s of stars) {
+        const a = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * 1.3 + s.ph));
+        ctx.fillStyle = `rgba(255, 210, 235, ${a * 0.55})`;
+        ctx.beginPath();
+        ctx.arc(s.x * W, s.y * H, s.s * 0.8, 0, 6.283);
+        ctx.fill();
+      }
+      const scale = Math.min(W * 1.15, H * 0.85);
+      const cx = W * 0.5, cy = H * 0.06;
+      const rot = t * 0.35;
+      const cosR = Math.cos(rot), sinR = Math.sin(rot);
+      for (const p of pts) {
+        const xr = p.x * cosR - p.z * sinR;
+        const zr = p.x * sinR + p.z * cosR;
+        const px = cx + xr * scale * 1.15;
+        const py = cy + p.y * scale;
+        const depth = 0.72 + 0.28 * (zr / 0.34 + 0.5);
+        const tw = 0.55 + 0.45 * Math.sin(t * 2.2 + p.ph);
+        const alpha = Math.min(1, (0.28 + 0.72 * tw) * depth);
+        let r, g, b;
+        if (p.c < 0.42) { r = 255; g = 176; b = 214; }
+        else if (p.c < 0.78) { r = 245; g = 128; b = 178; }
+        else { r = 255; g = 224; b = 170; }
+        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(px, py, p.s * (0.8 + 0.4 * depth), 0, 6.283);
+        ctx.fill();
+      }
+      const sx = cx, sy = cy + 0.18 * scale;
+      const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, scale * 0.10);
+      sg.addColorStop(0, 'rgba(255, 245, 210, 0.95)');
+      sg.addColorStop(0.35, 'rgba(255, 210, 160, 0.55)');
+      sg.addColorStop(1, 'rgba(255, 190, 140, 0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.arc(sx, sy, scale * 0.10, 0, 6.283);
+      ctx.fill();
+      ctx.globalCompositeOperation = 'source-over';
+      const fs = Math.min(W * 0.11, H * 0.12, 92);
+      ctx.font = `400 ${fs}px "Great Vibes", "Segoe Script", "Monotype Corsiva", cursive`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.shadowColor = 'rgba(255, 160, 220, 0.75)';
+      ctx.shadowBlur = 18;
+      ctx.fillStyle = 'rgba(255,255,255,0.96)';
+      ctx.fillText('Merry Christmas!', W * 0.5, Math.min(H * 0.92, cy + scale * 1.02));
+      ctx.shadowBlur = 0;
+      requestAnimationFrame(drawFallback);
+    }
+    drawFallback();
+
+    const audio = document.getElementById('bgm');
+    const hint = document.getElementById('hint');
+    const muted = new URLSearchParams(location.search).has('mute');
+    if (!muted && !window.__musicReady && audio && hint) {
+      audio.loop = true;
+      audio.volume = 0.55;
+      const update = () => { hint.textContent = audio.paused ? '开启音乐' : '关闭音乐'; hint.setAttribute('aria-pressed', String(!audio.paused)); };
+      hint.classList.add('show');
+      hint.addEventListener('click', () => { if (audio.paused) audio.play().catch(() => {}); else audio.pause(); });
+      audio.addEventListener('play', update);
+      audio.addEventListener('pause', update);
+      const unlock = (ev) => {
+        if (ev.target instanceof Element && ev.target.closest('#hint')) return;
+        if (audio.paused) audio.play().catch(() => {});
+        window.removeEventListener('click', unlock, true);
+        window.removeEventListener('touchend', unlock, true);
+        window.removeEventListener('keydown', unlock, true);
+      };
+      window.addEventListener('click', unlock, true);
+      window.addEventListener('touchend', unlock, true);
+      window.addEventListener('keydown', unlock, true);
+      audio.play().catch(() => {});
+      update();
+    }
+  }
+  window.addEventListener('error', (event) => {
+    if (event.target && event.target !== window) return;
+    if (!window.ready && !fallbackShown) showFallback('3D 渲染初始化失败，已切换为轻量版圣诞树');
+  });
+  window.addEventListener('unhandledrejection', () => {
+    if (!window.ready && !fallbackShown) showFallback('3D 渲染初始化失败，已切换为轻量版圣诞树');
+  });
+  const bootWatchdog = setTimeout(() => {
+    if (!window.ready && !fallbackShown) showFallback('加载超时，已切换为轻量版圣诞树，请刷新页面重试 3D');
+  }, 25000);
+
+  const canvas = document.getElementById('gl');
+  const gl = canvas.getContext('webgl2', {
+    antialias: false,
+    alpha: false,
+    // 只有需要 canvas.toDataURL 的截图流程才要保留绘制缓冲；普通播放关掉可省一次全屏拷贝
+    preserveDrawingBuffer: CAPTURE,
+    powerPreference: 'high-performance'
+  });
+  if (!gl) {
+    showFallback('当前浏览器未开启 WebGL2，已切换为轻量版圣诞树');
+    return;
+  }
+  canvas.addEventListener('webglcontextlost', (event) => {
+    event.preventDefault();
+    showFallback('图形加速中断，已切换为轻量版圣诞树，刷新页面可重试 3D');
+  });
+
+  // ---- 分辨率自适应：画布跟随视口宽高比，像素量按设备 DPR 与预算取最优 ----
+  const qOverride = parseFloat(QS.get('q') || '');
+  const T0 = 1.6;   // 撞击/点火时刻：原版写死 1.0s，片头放慢后推迟到 1.6s（2.5s 之后的编排不变）
+  const DPR = Math.min(Math.max(window.devicePixelRatio || 1, 1), 2.5);
+  const BUDGET = 0.95e6;        // 手机档像素预算上限；桌面档见 computeSize
+  const STEP_OVR = QS.has('step') ? Math.max(0, Math.min(3, parseInt(QS.get('step'), 10) || 0)) : -1;
+  // 与第一版保持一致：手机/内置浏览器从档位 2 起步（40% 粒子、不剔除大粒子、0.86 分辨率）
+  let qualityStep = CAPTURE ? 0 : STEP_OVR >= 0 ? STEP_OVR : SMALL ? 2 : 1;
+
+  // 软件光栅（无 GPU 的内嵌 WebView / 省电模式 / 远程桌面）按保守档起步，避免首帧几秒不动
+  try {
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    if (dbg && STEP_OVR < 0 && !CAPTURE) {
+      const r = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
+      if (/SwiftShader|Software|llvmpipe|Basic Render|Mali-4|Adreno \(TM\) [3-5]/i.test(r)) qualityStep = 2;
+    }
+  } catch (e) {}
+
+  function computeSize() {
+    if (CAPTURE) return { W: 1920, H: 1080, SS: 1.5 };
+    const vw = Math.max(240, window.innerWidth || 1024);
+    const vh = Math.max(240, window.innerHeight || 768);
+    const qMul = qOverride > 0 ? qOverride : 1;
+    const base = SMALL ? BUDGET : 2.3e6;                  // 桌面 2.3MP / 手机 0.95MP
+    const budget = base * qMul * qMul * Math.pow(0.78, qualityStep);
+    const resolutionCap = [DPR, Math.min(DPR, 1.0), 0.86, 0.70][qualityStep];
+    let s = Math.min(resolutionCap, Math.sqrt(budget / (vw * vh)));
+    s = Math.max(s, 0.45);
+    return { W: Math.round(vw * s), H: Math.round(vh * s), SS: 1.0 };
+  }
+
+  let W, H, SS, SW, SH;
+  {
+    const sz = computeSize();
+    W = sz.W; H = sz.H; SS = sz.SS;
+    SW = Math.round(W * SS); SH = Math.round(H * SS);
+  }
+  canvas.width = W; canvas.height = H;
+  if (CAPTURE) document.body.classList.add('capture');
+
+  // Deterministic PRNG
+  function mulberry32(a) {
+    return function() {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+  const rng = mulberry32(20261225);
+
+  const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+  const mod2 = (a, n) => ((a % n) + n) % n;
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const smoothstep = (e0, e1, x) => {
+    const t = clamp((x - e0) / (e1 - e0), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  const smootherstep = (e0, e1, x) => {
+    const t = clamp((x - e0) / (e1 - e0), 0, 1);
+    return t * t * t * (t * (t * 6 - 15) + 10);
+  };
+  function spring(x, w = 11.0, z = 0.86) {
+    if (x <= 0) return 0;
+    const wd = w * Math.sqrt(Math.max(0.0001, 1 - z * z));
+    return 1 - Math.exp(-z * w * x) * (Math.cos(wd * x) + (z * w / wd) * Math.sin(wd * x));
+  }
+
+  function compile(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  }
+  function makeProg(vs, fs) {
+    const p = gl.createProgram();
+    gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
+    gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    return p;
+  }
+
+  // 每帧要取 30+ 次 uniform 位置，缓存后只查一次
+  const ULCACHE = new WeakMap();
+  function U(prog, name) {
+    let m = ULCACHE.get(prog);
+    if (!m) { m = new Map(); ULCACHE.set(prog, m); }
+    let l = m.get(name);
+    if (l === undefined) { l = gl.getUniformLocation(prog, name); m.set(name, l); }
+    return l;
+  }
+
+  // Linear HDR 16F FBOs (1.5x Supersampled Scene FBO!)
+  const hasFloat = !!gl.getExtension('EXT_color_buffer_float');
+  let texInternal = hasFloat ? gl.RGBA16F : gl.RGBA8;
+  let texType = hasFloat ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+  function createFBO(w, h, ldr) {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    if (ldr) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    else gl.texImage2D(gl.TEXTURE_2D, 0, texInternal, w, h, 0, gl.RGBA, texType, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    if (!ldr && texInternal !== gl.RGBA8 && gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+      // 部分 iOS/WebView 虽暴露扩展但无法渲染到半浮点纹理，回退 RGBA8 保证画面正常
+      texInternal = gl.RGBA8;
+      texType = gl.UNSIGNED_BYTE;
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    }
+    return { fb, tex, w, h };
+  }
+
+  // 渲染目标随分辨率重建（窗口尺寸变化 / 自动降档时）
+  let sceneFBO, bloomA, bloomB, bloomC, bloomD, flareA, flareB;
+  function disposeFBO(f) { if (!f) return; gl.deleteTexture(f.tex); gl.deleteFramebuffer(f.fb); }
+  function buildTargets() {
+    [sceneFBO, bloomA, bloomB, bloomC, bloomD, flareA, flareB].forEach(disposeFBO);
+    const halfShift = qualityStep >= 2 ? 2 : 1;
+    const quarterShift = qualityStep >= 2 ? 3 : 2;
+    const hw = Math.max(2, W >> halfShift), hh = Math.max(2, H >> halfShift);
+    const qw = Math.max(2, W >> quarterShift), qh = Math.max(2, H >> quarterShift);
+    sceneFBO = createFBO(SW, SH);
+    // 泛光链经过阈值后已经压到 LDR 区间，用 RGBA8 足够，带宽减半
+    bloomA = createFBO(hw, hh, true);
+    bloomB = createFBO(hw, hh, true);
+    bloomC = createFBO(qw, qh, true);
+    bloomD = createFBO(qw, qh, true);
+    flareA = createFBO(qw, qh, true);
+    flareB = createFBO(qw, qh, true);
+  }
+  buildTargets();
+  await initStep(0.16, '分配渲染目标');
+
+  const quadVAO = gl.createVertexArray();
+  gl.bindVertexArray(quadVAO);
+  const qBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, qBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+  // =========================================================================
+  // 1. ASTROPHOTOGRAPHY DIAGONAL MILKY WAY NEBULA ON PITCH OBSIDIAN BACKDROP
+  // Exact reference composition: deep black corners + diagonal sapphire-violet Milky Way
+  // with carved dark dust lanes + crisp cosmic depth (kept dark so tree commands 100% focus!)
+  // =========================================================================
+  const bgProg = makeProg(`#version 300 es
+    layout(location=0) in vec2 p; out vec2 uv;
+    void main(){ uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }
+  `, `#version 300 es
+    precision highp float;
+    in vec2 uv; out vec4 fragColor;
+    uniform float uTime;
+    uniform vec2 uCenterUV;
+    uniform float uEnergy;
+    uniform float uFlash;
+    uniform vec2 uSeedUV;   // 起点光核在屏幕上的位置（uv）
+    uniform float uAspect;  // 画布宽高比，保证光核在竖屏/横屏都是正圆
+    uniform float uSeedAmp; // 起点光核强度（0-0.6s 由亮到灭）
+
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+    vec2 hash2(vec2 p){
+      p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
+      return fract(sin(p) * 43758.5453123);
+    }
+    float noise(vec2 p){
+      vec2 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y);
+    }
+    float fbm(vec2 p){
+      float v = 0.0, a = 0.5;
+      mat2 m = mat2(0.80, -0.60, 0.60, 0.80);
+      for(int i = 0; i < 6; i++){
+        v += a * noise(p);
+        p = m * p * 2.06;
+        a *= 0.5;
+      }
+      return v;
+    }
+    // Ultra-sparse, larger luminous hero star orbs (ZERO tiny noisy background dust specks!)
+    vec3 starLayer(vec2 suv, float scale, float density, float timeSeed, float mwBoost) {
+      vec2 g = suv * scale;
+      vec2 id = floor(g);
+      vec2 f = fract(g) - 0.5;
+      vec2 rnd = hash2(id + timeSeed);
+      float h = hash(id * 1.37 + timeSeed * 3.1);
+      float thresh = clamp(density * (1.0 + mwBoost * 0.65), 0.0, 0.14);
+      if (h > thresh) return vec3(0.0);
+      vec2 d = f - (rnd - 0.5) * 0.68;
+      float dist2 = dot(d, d);
+      float dist = sqrt(dist2);
+      float sizeVar = 0.95 + pow(fract(h * 17.3), 1.6) * 1.35;
+      float core = exp(-dist2 * (58.0 / (sizeVar * sizeVar)));
+      float halo = exp(-dist * (9.5 / sizeVar)) * 0.34;
+      float tw = 0.68 + 0.32 * sin(uTime * (1.8 + rnd.x * 3.2) + rnd.y * 62.8);
+      vec3 scol = (rnd.x < 0.36) ? vec3(0.55, 0.84, 1.00)
+                : (rnd.x < 0.68) ? vec3(1.00, 0.86, 0.48)
+                : (rnd.x < 0.86) ? vec3(1.00, 0.97, 0.94)
+                :                  vec3(1.00, 0.56, 0.84);
+      float bright = (0.35 + pow(fract(h * 53.7), 1.9) * 1.25) * tw;
+      return scol * (core + halo) * bright;
+    }
+
+    void main(){
+      vec2 p = uv - uCenterUV;
+      p.x *= 1.7778;
+      float r = length(p);
+
+      // Pure pitch-black cosmic void base
+      vec3 col = vec3(0.00014, 0.00022, 0.00055);
+
+      // Diagonal cosmic coordinates sweeping lower-left (0.0, 0.28) -> upper-right (1.0, 0.88)
+      vec2 mwP = uv - vec2(0.50, 0.54);
+      mwP.x *= 1.7778;
+      float cA = 0.8910, sA = -0.4540;
+      vec2 rP = vec2(cA * mwP.x - sA * mwP.y, sA * mwP.x + cA * mwP.y);
+
+      // Domain-warped Carina-style golden & sapphire-blue cosmic nebula clouds + dark dust rifts!
+      vec2 warp = vec2(
+        fbm(rP * vec2(2.2, 3.8) + vec2(0.0, uTime * 0.002)),
+        fbm(rP * vec2(2.9, 5.1) + vec2(4.3, -1.2))
+      ) - 0.5;
+      vec2 wP = rP + warp * 0.28;
+
+      float spineWave = sin(wP.x * 1.45 + 0.4) * 0.065;
+      float bandDist = abs(wP.y - spineWave);
+      // Tightened narrow ribbons so ~75-80% of the sky remains pure deep pitch-black cosmic void!
+      float bandEnv = exp(-bandDist * bandDist * 38.0);
+      float wideEnv = exp(-bandDist * bandDist * 16.5);
+
+      // 1) Localized Sapphire & Cobalt-Blue Cosmic Nebula Wisps
+      float nBlueMacro = fbm(wP * vec2(2.8, 5.4) + vec2(uTime * 0.003, 0.0));
+      float nBlueClump = fbm(wP * vec2(7.4, 13.5) - vec2(uTime * 0.002, 1.8));
+      float riftNoise  = fbm(wP * vec2(4.6, 11.5) + vec2(3.7, -0.9));
+      float dustRift   = smoothstep(0.32, 0.62, riftNoise) * exp(-abs(wP.y - spineWave * 0.8) * 11.5);
+
+      float blueCloud = pow(clamp((nBlueMacro * 0.72 + nBlueClump * 0.52) - 0.50, 0.0, 1.0), 2.05);
+      float blueCarved = blueCloud * (1.0 - 0.90 * dustRift);
+
+      // 2) Localized Interwoven Champagne-Gold Cosmic Nebula Wisps
+      vec2 gP = wP + vec2(0.45, -0.10) + warp * 0.14;
+      float goldBandDist = abs(gP.y + sin(gP.x * 1.75 - 0.6) * 0.10);
+      float goldEnv = exp(-goldBandDist * goldBandDist * 28.0);
+      float nGold1 = fbm(gP * vec2(3.0, 5.8) + vec2(7.2, -2.4 + uTime * 0.002));
+      float nGold2 = fbm(gP * vec2(8.2, 14.5) - vec2(1.9, 3.1));
+      float goldCloud = pow(clamp((nGold1 * 0.74 + nGold2 * 0.50) - 0.52, 0.0, 1.0), 2.10);
+      float goldCarved = goldCloud * (1.0 - 0.85 * dustRift);
+
+      // Deep dark-cosmos sapphire-blue + luminous champagne-gold nebula wisps (+30% perceptual brightness on pitch-black space!)
+      vec3 deepRoyalBlue  = vec3(0.0040, 0.0160, 0.0700);
+      vec3 sapphireBlue   = vec3(0.0290, 0.0900, 0.2480);
+      vec3 iceBlueWisp    = vec3(0.0760, 0.1720, 0.3400);
+
+      vec3 deepBronzeGold = vec3(0.0420, 0.0260, 0.0050);
+      vec3 amberGoldWisp  = vec3(0.1680, 0.1100, 0.0210);
+      vec3 champGoldCore  = vec3(0.2800, 0.2050, 0.0580);
+
+      float skyMask = smoothstep(0.16, 0.34, uv.y);
+      // Radial outer-edge dark void falloff so corners stay pure pitch-black!
+      float edgeVoid = 1.0 - smoothstep(0.55, 1.05, length((uv - vec2(0.54, 0.52)) * vec2(1.15, 1.0)));
+      float mwVis = (0.36 + 0.64 * uEnergy) * skyMask * (0.25 + 0.75 * edgeVoid);
+      // Keep upper-left title zone (uv.x < 0.40, uv.y > 0.40) pure pitch-black for luxury title contrast!
+      float titleGuard = 1.0 - 0.85 * (1.0 - smoothstep(0.14, 0.42, uv.x)) * smoothstep(0.38, 0.62, uv.y);
+      float mwFactor = mwVis * titleGuard;
+
+      // Compose Localized Sapphire-Blue Nebula
+      col += deepRoyalBlue * wideEnv * (0.18 + 1.05 * blueCloud) * mwFactor;
+      col += sapphireBlue * bandEnv * blueCarved * 1.45 * mwFactor;
+      col += iceBlueWisp * bandEnv * pow(blueCarved, 1.80) * 1.35 * mwFactor;
+
+      // Compose Localized Champagne-Gold Nebula
+      col += deepBronzeGold * goldEnv * (0.14 + 1.05 * goldCloud) * mwFactor;
+      col += amberGoldWisp * goldEnv * goldCarved * 1.35 * mwFactor;
+      col += champGoldCore * goldEnv * pow(goldCarved, 1.75) * 1.25 * mwFactor;
+
+      // Ultra-sparse larger luminous hero stars only (ZERO tiny cluttered specks!)
+      float mwStarDensity = clamp((bandEnv * blueCarved + goldEnv * goldCarved) * 1.2 * mwFactor, 0.0, 0.8);
+      vec2 starUV = vec2(uv.x * 1.7778, uv.y) + vec2(uTime * 0.0012, 0.0);
+      vec3 stars = starLayer(starUV, 21.0, 0.011, 1.7, mwStarDensity) * 0.72;
+      col += stars * skyMask * (0.45 + 0.55 * uEnergy);
+
+      // Subtle blue-gold nebula reflection hint on lower dark obsidian sea
+      if (uv.y < 0.24) {
+        float refFade = smoothstep(0.0, 0.24, uv.y) * (1.0 - smoothstep(0.18, 0.24, uv.y)) * 0.28;
+        col += (deepRoyalBlue * 0.70 + deepBronzeGold * 0.35) * refFade * mwVis;
+      }
+
+      // Whisper-subtle warm golden-blue core aura tightly behind the tree
+      col += vec3(0.014, 0.010, 0.008) * exp(-r * 3.2) * (0.12 + 0.88 * uEnergy);
+      // Crisp brief warm-gold energy pulse on exact 1.0s ring convergence & 8.0s supernova!
+      col += vec3(0.28, 0.20, 0.08) * exp(-r * 3.4) * uFlash;
+
+      // 起点：一颗种子光核 —— 循环回到 0s 时画面里先只有这一个点，再由它炸开
+      if (uSeedAmp > 0.001) {
+        vec2 sp = (uv - uSeedUV) * vec2(uAspect, 1.0);
+        float ds = length(sp);
+        float core = exp(-ds * ds * 16000.0) * 1.55 + exp(-ds * ds * 2600.0) * 0.26;
+        float halo = exp(-ds * 30.0) * 0.13 + exp(-ds * 8.0) * 0.028;
+        vec3 seedCol = mix(vec3(1.00, 0.94, 0.78), vec3(0.74, 0.87, 1.00), 0.30);
+        col += seedCol * (core + halo) * uSeedAmp;
+      }
+      fragColor = vec4(col, 1.0);
+    }
+  `);
+
+  // =========================================================================
+  // 2. MASTER 10-LAYER 3D PARTICLE SHADER (~385,000 Pinpoint Crystal Particles!)
+  // Explicit 3D arched sweeping pine boughs & V-shaped needle fans (NO hazy leaf quads!)
+  // =========================================================================
+  const partProg = makeProg(`#version 300 es
+    precision highp float;
+    layout(location=0) in vec3 aPos;
+    layout(location=1) in vec3 aCol;
+    layout(location=2) in vec4 aMeta; // x: size, y: phase, z: kind, w: aux
+    layout(location=3) in vec3 aHeart; // 预计算的立体爱心目标位置（世界坐标）
+    uniform mat4 uVP;
+    uniform float uTime;
+    uniform float uHeight;
+    uniform float uBeatPulse;
+    uniform float uReflect; // +1.0 normal, -1.0 live shimmering star-sea reflection pass!
+    uniform vec3 uCrownRight;
+    uniform vec3 uCrownUp;
+    uniform float uParticleScale;
+    uniform float uWeaveU;  // JS 侧算好的结晶波前位置（原来每顶点 pow 一遍）
+    uniform float uWaveU;   // 金色律动波位置
+    uniform float uWaveAmp; // 律动波包络 0 = 关闭
+    uniform float uCull;    // 1.0 = 低端设备，剔除超大柔光粒子（填充率开销最大）
+    uniform float uT0;      // 撞击/点火时刻（原版写死 1.0s，片头放慢后由 JS 传入 1.6s）
+    uniform float uTD;      // drop / 超新星时刻（原版 8.0s，整片顺延后为 8.6s）
+    uniform float uTW;      // 结晶生长起点（原版 2.5s，顺延后为 3.1s）
+    uniform float uMorph;   // 0 = 原树形, 1 = 立体爱心（由 JS 单一动画状态推进）
+    out vec3 vCol;
+    out float vKind;
+    out float vAlpha;
+
+    float sstep(float e0, float e1, float x){
+      float t = clamp((x - e0) / (e1 - e0), 0.0, 1.0);
+      return t * t * (3.0 - 2.0 * t);
+    }
+    float springVal(float x, float w, float z){
+      if (x <= 0.0) return 0.0;
+      float wd = w * sqrt(max(0.001, 1.0 - z * z));
+      return 1.0 - exp(-z * w * x) * (cos(wd * x) + (z * w / wd) * sin(wd * x));
+    }
+    vec2 rot2(vec2 v, float a){
+      float c = cos(a), s = sin(a);
+      return vec2(c * v.x - s * v.y, s * v.x + c * v.y);
+    }
+
+    void main() {
+      vec3 pos = aPos;
+      vec3 col = aCol;
+      float sz = aMeta.x;
+      float phase = aMeta.y;
+      float kind = aMeta.z;
+      float aux = aMeta.w;
+      float alpha = 1.0;
+
+      if (uCull > 0.5 && (kind > 7.5 && kind < 8.5 || kind > 10.5)) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0;
+        vAlpha = 0.0; vCol = vec3(0.0); vKind = kind; return;
+      }
+
+      const float floorY = -2.65;
+      const float baseY = -1.52;
+      const float treeH = 4.66;
+      const float topY = baseY + treeH + 0.24; // +3.38
+
+      // In reflection pass, skip floor sea (kind 3), bg stars (kind 4), & soft inner volumetric puffs (kind 11)
+      if (uReflect < 0.0 && ((kind > 2.5 && kind < 4.5) || (kind > 10.5 && kind < 11.5))) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0;
+        vAlpha = 0.0; vCol = vec3(0.0); vKind = kind; return;
+      }
+
+      // 2.5s -> 8.0s 结晶波前位置与金色律动波参数：JS 只算一次，避免 84 万顶点各算一遍 pow/mod
+      float weaveU = uWeaveU;
+      float waveGlow = 0.0;
+      if (uWaveAmp > 0.0) {
+        float uNorm = clamp((pos.y - baseY) / treeH, 0.0, 1.0);
+        waveGlow = exp(-pow((uNorm - uWaveU) * 7.2, 2.0)) * uWaveAmp;
+      }
+
+      // -------------------------------------------------------------------
+      // KIND 0: 215,000 SCULPTED 3D ARCHING CRYSTAL PINE BOUGHS & V-NEEDLE PARTICLES!
+      // Matches reference image: crisp layered curving bough arcs + luminous diamond spines
+      // + feathered needle sprays + deep dark contrast gaps between tiers!
+      // -------------------------------------------------------------------
+      if (kind < 0.5) {
+        float u = aux;
+        float tBirth = uTW + 0.02 + (1.0 - pow(max(0.0, 1.0 - u), 1.0 / 1.85)) * 5.38;
+        float age = uTime - tBirth;
+        if (age <= 0.0) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0;
+          vAlpha = 0.0; vCol = vec3(0.0); vKind = 0.0; return;
+        }
+        // Explosive radial crystallization bloom outward along each arched bough!
+        float bloom = max(0.0, springVal(age, 14.5, 0.56));
+        float settle = clamp(age / 0.68, 0.0, 1.0);
+        float inv = 1.0 - (1.0 - pow(1.0 - settle, 3.0));
+        pos.xz = rot2(pos.xz * (0.28 + 0.72 * bloom), uTime * 0.36 + inv * 2.2);
+        pos.y += inv * (-0.32 + sin(phase * 18.0) * 0.16);
+
+        float birthFlash = exp(-age * 4.5);
+        // Razor-crisp jewel-glitter sparkle across arched boughs!
+        float glint = (phase > 0.78) ? pow(0.5 + 0.5 * sin(uTime * 8.6 + phase * 190.0), 7.0) * 2.8 : 0.0;
+        col = mix(col, vec3(1.0, 0.97, 1.0), clamp(birthFlash * 0.82 + glint * 0.58 + waveGlow * 0.52, 0.0, 1.0));
+        float tw = 0.58 + 0.42 * sin(uTime * (3.6 + phase * 4.2) + phase * 92.0);
+        // Size-boosted additive calibration + extra top-tip crispness so top 2 tiers stay sculpted & sharp!
+        float apexTame = 1.0 - 0.28 * sstep(0.74, 0.98, u);
+        float skirtBoost = (0.092 + 0.132 * pow(1.0 - u, 1.35)) * apexTame;
+        col = pow(col, vec3(1.16)) * (skirtBoost + birthFlash * 0.36 + waveGlow * 0.28 + glint * 0.48);
+        alpha = sstep(0.0, 0.10, age) * tw;
+        sz *= (0.86 + 0.14 * (1.0 - u) + 0.36 * birthFlash + 0.20 * waveGlow + glint * 0.44);
+      }
+
+      // -------------------------------------------------------------------
+      // KIND 1: 55,000 ULTRA-DENSE Quad-Braided Diamond-Gold & Platinum Spiral Garlands!
+      // -------------------------------------------------------------------
+      else if (kind < 1.5) {
+        float u = aux;
+        float strand = floor(phase * 4.0);
+        if (uTime < 2.48) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0;
+          vAlpha = 0.0; vCol = vec3(0.0); vKind = 1.0; return;
+        }
+        float visible = sstep(u - 0.025, u + 0.015, weaveU);
+        if (visible <= 0.001) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0;
+          vAlpha = 0.0; vCol = vec3(0.0); vKind = 1.0; return;
+        }
+        float ang = uTime * 0.46 + (strand - 1.5) * 0.08 * sin(uTime * 0.8);
+        pos.xz = rot2(pos.xz, ang);
+        pos.y += sin(uTime * 2.8 + u * 20.0 + strand * 1.6) * 0.032;
+
+        float headDist = abs(u - weaveU);
+        float headGlow = (uTime < uTD + 0.35) ? exp(-headDist * 22.0) * (1.0 - sstep(uTD - 0.05, uTD + 0.35, uTime)) : 0.0;
+        if (headGlow > 0.08 && uTime < uTD + 0.05) {
+          float spray = fract(phase * 37.0) * headGlow;
+          pos.xz *= (1.0 + spray * 0.20);
+          pos.y -= spray * 0.14;
+        }
+        float flowSpark = 0.65 + 0.75 * pow(0.5 + 0.5 * sin(u * 26.0 - uTime * 6.0 + strand * 1.6), 3.0);
+        col = mix(col, vec3(1.0, 0.99, 0.96), headGlow * 0.90);
+        col = pow(col, vec3(1.22)) * (0.18 * flowSpark + headGlow * 1.65 + waveGlow * 0.46);
+        alpha = visible * (0.76 + 0.24 * sin(uTime * 5.4 + phase * 62.0));
+        sz *= (0.96 + headGlow * 1.35 + waveGlow * 0.24);
+      }
+
+      // -------------------------------------------------------------------
+      // KIND 2: 480 DAZZLING SWAROVSKI MULTI-RAY DIAMOND STAR-BURST GLINTS!
+      // -------------------------------------------------------------------
+      else if (kind < 2.5) {
+        float u = aux;
+        float tBirth = uTW + 0.16 + (1.0 - pow(max(0.0, 1.0 - u), 1.0 / 1.85)) * 5.24;
+        float age = uTime - tBirth;
+        if (age <= 0.0) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0;
+          vAlpha = 0.0; vCol = vec3(0.0); vKind = 2.0; return;
+        }
+        float pop = max(0.0, springVal(age, 18.0, 0.48));
+        pos.xz = rot2(pos.xz, uTime * 0.36);
+        float beatGlow = 1.0 + uBeatPulse * 0.58 + waveGlow * 1.15;
+        // Blazing high-contrast Swarovski diamond flash rhythm!
+        float tw = 0.58 + 0.65 * pow(0.5 + 0.5 * sin(uTime * (3.8 + phase * 4.5) + phase * 55.0), 2.0);
+        col = pow(col, vec3(1.14)) * 2.05 * beatGlow;
+        alpha = min(1.0, age * 6.0) * tw;
+        sz *= pop * (0.92 + 0.36 * tw + uBeatPulse * 0.18);
+      }
+
+      // -------------------------------------------------------------------
+      // KIND 3: 24,000 UNDULATING BLACK-GOLD PARTICLE STAR-SEA BASE (y = floorY)
+      // Rippling 3D golden sand ocean + expanding luminous ripple rings beneath trunk!
+      // -------------------------------------------------------------------
+      else if (kind < 3.5) {
+        float rDist = length(pos.xz);
+        // Awakens radially from center right when the 3 gilded star-rings converge @ t = 1.00s!
+        float wakeR = max(0.0, (uTime - (uT0 - 0.04)) * 7.2);
+        float wake = sstep(rDist - 0.65, rDist + 0.15, wakeR);
+        float preDust = exp(-rDist * 0.55) * 0.08;
+        float vis = max(preDust, wake);
+
+        // Slow majestic galactic drift
+        float angSpd = 0.08 + 0.45 / (rDist + 0.85);
+        pos.xz = rot2(pos.xz, uTime * angSpd * 0.28);
+
+        // Smooth 3D undulating ocean swells synced to the music!
+        float swell = sin(rDist * 2.1 - uTime * 2.9) * 0.095 + cos(rDist * 3.8 + pos.x * 0.6 - uTime * 2.1) * 0.042;
+        swell *= smoothstep(0.35, 1.8, rDist) * (0.75 + 0.45 * uBeatPulse);
+
+        // Continuous rhythmic expanding golden ripple light-rings radiating from trunk roots every 2.048s!
+        float ringPhase = mod(max(0.0, uTime - uT0), 2.048);
+        float rWave = ringPhase * 4.6;
+        float ringGlow = (uTime >= uT0) ? exp(-pow((rDist - rWave) * 2.6, 2.0)) * (1.0 - sstep(1.35, 2.04, ringPhase)) : 0.0;
+        // Extra powerful shockwave rings @ t=1.0s & t=8.0s!
+        float imp1 = (uTime > uT0 && uTime < uT0 + 2.8) ? exp(-pow((rDist - (uTime - uT0) * 4.5) * 2.2, 2.0)) * exp(-(uTime - uT0) * 0.78) : 0.0;
+        float imp2 = (uTime > uTD && uTime < uTD + 3.5) ? exp(-pow((rDist - (uTime - uTD) * 4.8) * 1.9, 2.0)) * exp(-(uTime - uTD) * 0.70) : 0.0;
+        float totalRing = clamp(ringGlow * 0.85 + imp1 * 1.65 + imp2 * 1.75, 0.0, 2.2);
+
+        pos.y = floorY + swell + totalRing * 0.16;
+
+        // Preserve vivid sapphire-blue & molten-gold swirls + ice-blue/gold dual-tone beat ripples + trunk contrast!
+        float crest = smoothstep(-0.02, 0.11, swell);
+        float innerCarpet = exp(-rDist * 0.38);
+        float trunkPool = exp(-rDist * 1.15);
+        // Smooth contrast directly under trunk core so bold blue-gold pearls NEVER wash into a white pancake!
+        float trunkContrast = 0.52 + 0.48 * sstep(0.25, 1.55, rDist);
+        vec3 rippleTint = mix(vec3(0.45, 0.88, 1.0), vec3(1.0, 0.90, 0.58), 0.5 + 0.5 * sin(rDist * 1.8 - uTime * 2.2));
+        col = mix(col, rippleTint, clamp(crest * 0.14 + innerCarpet * 0.06 + totalRing * 0.62, 0.0, 1.0));
+        col = pow(col, vec3(1.16)) * (0.30 + innerCarpet * 0.18 + trunkPool * 0.05 + crest * 0.24 + totalRing * 1.05) * trunkContrast;
+        alpha = vis * (0.78 + 0.22 * sin(uTime * 3.4 + phase * 58.0));
+        sz *= (1.14 + innerCarpet * 0.16 + crest * 0.24 + totalRing * 0.58);
+      }
+
+      // -------------------------------------------------------------------
+      // KIND 4: 18,000 Diagonal Milky Way Starlight Dust Belt + Deep Starfield + Bokeh!
+      // -------------------------------------------------------------------
+      else if (kind < 4.5) {
+        if (aux > 0.65) {
+          float isBelt = step(0.90, aux);
+          float tw = 0.45 + 0.55 * sin(uTime * (2.2 + phase * 3.8) + phase * 90.0);
+          col = pow(col, vec3(1.25)) * (isBelt > 0.5 ? 0.58 : 0.52);
+          alpha = tw * (isBelt > 0.5 ? (0.42 + 0.58 * sstep(1.2, 4.5, uTime)) : 1.0);
+        } else {
+          float fallSpd = 0.22 + aux * 0.55;
+          pos.y = mod(pos.y - uTime * fallSpd + 6.5, 13.0) - 6.5;
+          pos.x += sin(uTime * 0.68 + phase * 12.0) * 0.36;
+          pos.z += cos(uTime * 0.58 + phase * 9.0) * 0.30;
+          float snowVis = 0.14 + 0.35 * sstep(uTW, uTW + 4.0, uTime) + 0.52 * sstep(uTD - 0.1, uTD + 0.6, uTime);
+          col = pow(col, vec3(1.32)) * 0.24;
+          alpha = snowVis * (0.60 + 0.40 * sin(uTime * 2.2 + phase * 30.0));
+        }
+      }
+
+      // -------------------------------------------------------------------
+      // KIND 5: Radiant 8-Point Diamond-Gold Crown Star + 3 Sleek Gilded Astrolabe Rings
+      // -------------------------------------------------------------------
+      else if (kind < 5.5) {
+        float isCore = step(0.95, aux);
+        float preGlow = sstep(uTD - 0.75, uTD, uTime) * 0.35;
+        float ignite = (uTime >= uTD) ? springVal(uTime - uTD, 15.0, 0.42) : 0.0;
+        float burstFlash = (uTime >= uTD) ? exp(-(uTime - uTD) * 3.2) * 2.0 : 0.0;
+        float vis = max(preGlow, ignite);
+        if (vis <= 0.005) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0;
+          vAlpha = 0.0; vCol = vec3(0.0); vKind = 5.0; return;
+        }
+        vec3 rel = pos - vec3(0.0, topY, 0.0);
+        if (isCore < 0.5) {
+          float ringIdx = floor(aux * 3.0);
+          float spin = uTime * (1.45 + ringIdx * 0.60) * (ringIdx == 1.0 ? -1.0 : 1.0);
+          rel.xz = rot2(rel.xz, spin);
+          if (ringIdx < 0.5) rel.xy = rot2(rel.xy, 0.52);
+          else if (ringIdx < 1.5) rel.yz = rot2(rel.yz, -0.66);
+          else { rel.xy = rot2(rel.xy, -0.44); rel.yz = rot2(rel.yz, 0.48); }
+          rel *= (0.45 + 0.55 * ignite + burstFlash * 0.30);
+          rel.y -= 0.30;
+        }
+        if (isCore > 0.5) {
+          vec3 towardEye = cross(uCrownRight, uCrownUp);
+          float heartbeat = 1.0 + uBeatPulse * 0.055;
+          rel = (uCrownRight * rel.x + uCrownUp * rel.y + towardEye * rel.z) * heartbeat;
+          rel.y += 0.33;
+        }
+        pos = vec3(0.0, topY, 0.0) + rel;
+        float pulse = 1.0 + uBeatPulse * 0.35 + burstFlash;
+        col = pow(col, vec3(1.18)) * (isCore > 0.5 ? 2.35 : 1.18) * pulse;
+        alpha = vis * (0.88 + 0.16 * sin(uTime * 5.5 + phase * 20.0)) * mix(0.28, 1.0, isCore);
+        sz *= (0.45 + 0.55 * vis) * (1.0 + burstFlash * 0.50 + uBeatPulse * 0.12);
+      }
+
+      // -------------------------------------------------------------------
+      // KIND 6: 36,000 IMPERIAL GILDED ASTROLABE STAR-RINGS + JEWEL WAKES + CORE (0.0 -> 1.55s!)
+      // Rich multi-band luxury rings, compass jewel nodes, trailing stardust wakes & blazing singularity!
+      // -------------------------------------------------------------------
+      else if (kind < 6.5) {
+        if (uTime > uT0 + 0.62) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0;
+          vAlpha = 0.0; vCol = vec3(0.0); vKind = 6.0; return;
+        }
+        float p = clamp(uTime / uT0, 0.0, 1.0);
+        float shrink = 1.0 - pow(p, 2.05);
+        vec3 centerP = vec3(0.0, mix(0.22, floorY + 0.18, pow(p, 1.6)), 0.0);
+        float hotCore = exp(-abs(uTime - uT0) * 8.5);
+        float fadeIn = sstep(0.0, 0.10, uTime);
+        float fadeOut = 1.0 - sstep(uT0 + 0.02, uT0 + 0.58, uTime);
+
+        if (aux >= 0.92) {
+          // Blazing swirling golden-diamond energy singularity gathering right at the convergence core!
+          float subR = (uTime <= uT0)
+            ? (0.28 + (1.0 - p) * 1.15 + sin(uTime * 9.0 + phase * 18.0) * 0.08)
+            : (0.20 + (uTime - uT0) * 16.5);
+          vec3 rp = aPos * subR;
+          rp.xz = rot2(rp.xz, uTime * (5.2 + p * 8.0) + phase * 6.28);
+          rp.xy = rot2(rp.xy, uTime * 3.1);
+          pos = centerP + rp;
+          col = mix(col, vec3(1.0, 0.98, 0.92), hotCore * 0.85);
+          col = pow(col, vec3(1.16)) * (1.85 + hotCore * 3.4);
+          alpha = fadeIn * fadeOut * (0.78 + 0.25 * sin(uTime * 14.0 + phase * 70.0));
+          sz *= (1.18 + hotCore * 0.95);
+        } else {
+          float ringNorm = aux / 0.92;
+          float ringIdx = floor(ringNorm * 3.0); // 0, 1, 2
+          float subFrac = fract(ringNorm * 3.0);
+          float isNode = step(0.84, subFrac);
+          float isWake = step(0.62, subFrac) * (1.0 - isNode);
+          float wakeLag = isWake * fract(phase * 17.3) * 0.20;
+          float tEff = max(0.0, uTime - wakeLag);
+          float pEff = clamp(tEff / 1.00, 0.0, 1.0);
+          float shEff = 1.0 - pow(pEff, 2.05);
+
+          float radiusScale = (tEff <= 1.0)
+            ? (0.08 + shEff * (3.35 + ringIdx * 0.82))
+            : (0.08 + (tEff - 1.0) * 15.2 * (0.82 + ringIdx * 0.25));
+
+          float spinSpd = 2.4 + pEff * 6.8;
+          vec3 rp = aPos * radiusScale;
+          rp.xz = rot2(rp.xz, tEff * spinSpd * (ringIdx == 1.0 ? -1.0 : 1.0) + ringIdx * 1.05);
+          if (ringIdx < 0.5) {
+            rp.xy = rot2(rp.xy, 0.42 + tEff * 1.25);
+          } else if (ringIdx < 1.5) {
+            rp.yz = rot2(rp.yz, -0.58 - tEff * 1.45);
+          } else {
+            rp.xy = rot2(rp.xy, -0.75 + tEff * 1.65);
+            rp.yz = rot2(rp.yz, 0.35);
+          }
+          pos = centerP + rp;
+
+          col = mix(col, vec3(1.0, 0.98, 0.92), hotCore * 0.82 + isNode * 0.45);
+          col = pow(col, vec3(1.18)) * (isWake > 0.5 ? 1.15 : (1.95 + isNode * 1.45)) * (1.0 + hotCore * 1.65);
+          alpha = fadeIn * fadeOut * (isWake > 0.5 ? 0.68 : 0.94) * (0.80 + 0.22 * sin(uTime * 13.0 + phase * 64.0));
+          sz *= (1.22 + hotCore * 0.78 + isNode * 0.88 - isWake * 0.22);
+        }
+      }
+
+      // -------------------------------------------------------------------
+      // KIND 7: 42,000 MASSIVE Shockwaves (14k @ 1.0s Ignition + 28k 3-Stage Supernova @ 8.0s!)
+      // -------------------------------------------------------------------
+      else if (kind < 7.5) {
+        if (aux < 0.45) {
+          // 1.0s Triple-Dense Expanding Concentric Gold & Jewel Shockwave Rings on Star-Sea!
+          float dt = uTime - uT0;
+          if (dt <= 0.0 || dt > 3.0) {
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0;
+            vAlpha = 0.0; vCol = vec3(0.0); vKind = 7.0; return;
+          }
+          float ringK = floor((aux / 0.45) * 3.0); // 0, 1, 2
+          float spd = 1.30 - ringK * 0.24;
+          float rad = (1.0 - exp(-dt * 2.5)) * 8.2 * spd + dt * 1.45 * spd;
+          vec3 dir = normalize(vec3(aPos.x, 0.0, aPos.z) + vec3(0.0001));
+          pos = vec3(dir.x * rad, floorY + 0.08 + ringK * 0.10 + aPos.y * (0.22 + dt * 0.28), dir.z * rad);
+          float fade = sstep(0.0, 0.05, dt) * (1.0 - sstep(1.15, 2.95, dt));
+          col = pow(col, vec3(1.22)) * 1.55 * fade;
+          alpha = fade * (0.82 + 0.24 * sin(uTime * 10.0 + phase * 40.0));
+          sz *= (1.22 - 0.50 * sstep(0.0, 2.8, dt));
+        } else if (aux >= 0.84) {
+          // 8.0s Stage 3: 8,000 Blazing Comet-Tail Radial Supernova Spark Jets (1,000 rays x 8 trail segs)!
+          float trailLag = (aux - 0.84) / 0.16; // 0 head -> 1 tail
+          float dt = uTime - uTD - trailLag * 0.22;
+          if (dt <= 0.0 || dt > 4.6) {
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0;
+            vAlpha = 0.0; vCol = vec3(0.0); vKind = 7.0; return;
+          }
+          float speed = 0.72 + phase * 0.95;
+          float rad = (1.0 - exp(-dt * 2.5)) * 10.5 * speed + dt * 1.35 * speed;
+          vec3 dir = aPos;
+          dir.xz = rot2(dir.xz, dt * 0.34);
+          pos = vec3(0.0, topY, 0.0) + dir * rad;
+          pos.y -= dt * dt * 0.26;
+          float fade = sstep(0.0, 0.04, dt) * (1.0 - sstep(1.6, 4.5, dt));
+          float tailFade = pow(1.0 - trailLag, 1.25);
+          float sparkle = 0.72 + 0.55 * sin(uTime * 15.0 + phase * 96.0);
+          col = mix(col, vec3(1.0, 0.98, 0.94), (1.0 - trailLag) * 0.38);
+          col = pow(col, vec3(1.14)) * 1.55 * fade * tailFade * sparkle;
+          alpha = fade * tailFade;
+          sz *= (1.48 - 0.60 * trailLag) * (1.0 - 0.36 * sstep(0.8, 4.4, dt));
+        } else {
+          // 8.0s Stage 1 & 2: Bold, Clear 3D Supernova Sphere + Dual Tilted Shockwave Halo Rings!
+          float isRing = step(aux, 0.66);
+          float dt = uTime - uTD;
+          if (dt <= 0.0 || dt > 5.0) {
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0;
+            vAlpha = 0.0; vCol = vec3(0.0); vKind = 7.0; return;
+          }
+          float speed = (isRing > 0.5) ? (0.88 + phase * 0.42) : (0.50 + phase * 1.25);
+          float rad = (1.0 - exp(-dt * 2.35)) * (isRing > 0.5 ? 10.8 : 9.8) * speed + dt * 1.25 * speed;
+          vec3 dir = aPos;
+          dir.xz = rot2(dir.xz, dt * (isRing > 0.5 ? 0.55 : 0.36));
+          pos = vec3(0.0, topY, 0.0) + dir * rad;
+          pos.y -= dt * dt * (isRing > 0.5 ? 0.08 : 0.18);
+          float fade = sstep(0.0, 0.04, dt) * (1.0 - sstep(1.8, 4.9, dt));
+          float sparkle = 0.72 + 0.56 * sin(uTime * 14.0 + phase * 88.0);
+          col = pow(col, vec3(1.14)) * (isRing > 0.5 ? 1.52 : 1.34) * fade * sparkle;
+          alpha = fade;
+          sz *= (1.48 - 0.56 * sstep(0.0, 4.8, dt));
+        }
+      }
+
+      // -------------------------------------------------------------------
+      // KIND 8: 6,000 Luxury Champagne-Gold & Platinum 3D Background Fireworks!
+      // Synced to Sakura Tears Climax Downbeats (9.0s, 10.05s, 11.1s, 12.1s)!
+      // -------------------------------------------------------------------
+      else if (kind < 8.5) {
+        float fwIdx = floor(aux * 4.0);
+        float trailLag = fract(aux * 4.0);
+        float t0 = (fwIdx < 0.5) ? uTD + 0.40 : (fwIdx < 1.5 ? uTD + 1.45 : (fwIdx < 2.5 ? uTD + 2.50 : uTD + 3.50));
+        float dt = uTime - t0 - trailLag * 0.16;
+        if (dt <= 0.0 || dt > 2.8) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0;
+          vAlpha = 0.0; vCol = vec3(0.0); vKind = 8.0; return;
+        }
+        vec3 origin;
+        if (fwIdx < 0.5) origin = vec3(-4.4, 2.8, -3.2);
+        else if (fwIdx < 1.5) origin = vec3(4.6, 3.1, -2.8);
+        else if (fwIdx < 2.5) origin = vec3(-3.9, 3.4, 3.6);
+        else origin = vec3(4.2, 2.6, 3.4);
+
+        float rad = (1.0 - exp(-dt * 2.8)) * (2.6 + phase * 1.1);
+        vec3 pOut = origin + aPos * rad;
+        pOut.y -= dt * dt * 0.40;
+        pos = pOut;
+
+        float fade = sstep(0.0, 0.05, dt) * (1.0 - sstep(1.1, 2.75, dt));
+        float tailFade = pow(1.0 - trailLag, 1.25);
+        float tw = 0.65 + 0.55 * sin(uTime * 15.0 + phase * 90.0);
+        col = pow(col, vec3(1.26)) * 1.38 * fade * tailFade * tw;
+        alpha = fade * tailFade;
+        sz *= (1.12 - 0.52 * trailLag) * (1.0 - 0.45 * sstep(0.6, 2.7, dt));
+      }
+
+      // -------------------------------------------------------------------
+      // KIND 9: 8,500 Grounded Sculpted Gold-Bronze Tree Trunk & 5 Flared Roots!
+      // Crystallizes solidly out of the star-sea center @ t = 1.05s -> 2.35s!
+      // -------------------------------------------------------------------
+      else if (kind < 9.5) {
+        float v = aux;
+        float tBirth = uT0 + 0.05 + v * 1.05;   // 树干随 1.6s 的撞击从星海中心立起
+        float age = uTime - tBirth;
+        if (age <= 0.0) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0;
+          vAlpha = 0.0; vCol = vec3(0.0); vKind = 9.0; return;
+        }
+        float settle = clamp(age / 0.62, 0.0, 1.0);
+        float inv = 1.0 - (1.0 - pow(1.0 - settle, 3.0));
+        pos.xz = rot2(pos.xz * (1.0 + inv * 1.15), uTime * 0.36 + inv * 2.2);
+        pos.y -= inv * 0.38;
+
+        float veinPulse = pow(0.5 + 0.5 * sin(v * 14.0 - uTime * 4.4 + phase * 6.28), 3.6);
+        float birthFlash = exp(-age * 4.0);
+        float topBlend = 1.0 - sstep(0.68, 1.0, v);
+        float tw = 0.78 + 0.22 * sin(uTime * 3.0 + phase * 42.0);
+        col = mix(col, vec3(1.0, 0.92, 0.54), clamp(birthFlash * 0.65 + veinPulse * 0.48 + waveGlow * 0.60, 0.0, 1.0));
+        col = pow(col, vec3(1.24)) * (0.58 + veinPulse * 0.48 + birthFlash * 0.85 + waveGlow * 0.80);
+        alpha = sstep(0.0, 0.14, age) * tw * topBlend;
+        sz *= (1.06 + 0.35 * birthFlash + 0.24 * veinPulse);
+      }
+
+      // -------------------------------------------------------------------
+      // KIND 10: 17,600 CASCADING FALLING STARLIGHT ("圣诞树往下落星辉")!
+      // -------------------------------------------------------------------
+      else if (kind < 10.5) {
+        float seg = floor(aux * 8.0);
+        float u = fract(aux * 8.0);
+        float tEnable = 2.85 + (1.0 - pow(max(0.0, 1.0 - u), 1.0 / 1.85)) * 5.05;
+        float enableVis = sstep(tEnable, tEnable + 0.85, uTime);
+        if (enableVis <= 0.002) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0;
+          vAlpha = 0.0; vCol = vec3(0.0); vKind = 10.0; return;
+        }
+        float cycleDur = 2.2 + fract(phase * 13.7) * 1.45;
+        float lagSec = seg * 0.042;
+        float localT = mod(uTime - lagSec + phase * cycleDur * 3.7, cycleDur);
+        float frac = localT / cycleDur;
+
+        float detachTime = uTime - localT;
+        vec3 startP = aPos;
+        startP.xz = rot2(startP.xz, detachTime * 0.36 + localT * 0.14);
+
+        float totalDrop = max(0.85, startP.y - floorY);
+        pos.y = startP.y - totalDrop * pow(frac, 1.24);
+        float outFlare = 1.0 + 0.22 * pow(frac, 0.75);
+        float sway = (0.04 + 0.16 * frac);
+        pos.x = startP.x * outFlare + sin(uTime * 1.8 + phase * 31.4 + frac * 4.5) * sway;
+        pos.z = startP.z * outFlare + cos(uTime * 1.5 + phase * 27.1 + frac * 4.0) * sway;
+
+        float lifeEnv = sstep(0.0, 0.10, frac) * (1.0 - sstep(0.80, 1.0, frac));
+        float tailFade = pow(1.0 - seg / 8.0, 1.45);
+        float climaxRich = 0.62 + 0.58 * sstep(uTD - 0.1, uTD + 0.6, uTime) + uBeatPulse * 0.38;
+        float sparkle = 0.68 + 0.52 * sin(uTime * 10.0 + phase * 88.0 - seg * 0.75);
+        float isHead = step(seg, 0.5);
+
+        col = mix(col, vec3(1.0, 0.98, 0.90), isHead * 0.65);
+        col = pow(col, vec3(1.26)) * (isHead > 0.5 ? 1.75 : 0.72) * climaxRich * sparkle;
+        alpha = enableVis * lifeEnv * tailFade;
+        sz *= (isHead > 0.5 ? 1.32 : (0.98 - seg * 0.095)) * (0.78 + 0.32 * lifeEnv);
+      }
+
+      // -------------------------------------------------------------------
+      // KIND 11: PLAN A — 12,000 SOFT VOLUMETRIC INNER STARDUST CORE NEBULA!
+      // Velvety warm champagne-gold, soft sakura-blush & sapphire inner depth volume (eliminates hollow cage feel!)
+      // -------------------------------------------------------------------
+      else if (kind < 11.5) {
+        float u = aux;
+        float tBirth = uTW + 0.08 + (1.0 - pow(max(0.0, 1.0 - u), 1.0 / 1.85)) * 5.32;
+        float age = uTime - tBirth;
+        if (age <= 0.0) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0;
+          vAlpha = 0.0; vCol = vec3(0.0); vKind = 11.0; return;
+        }
+        float grow = sstep(0.0, 0.75, age);
+        pos.xz = rot2(pos.xz * (0.45 + 0.55 * grow), uTime * 0.24);
+        pos.y += sin(uTime * 1.4 + phase * 18.0) * 0.04;
+        // Restrained silky volumetric luminance so tree heart feels solid & warm without ever clipping white!
+        float apexGuard = 1.0 - 0.55 * sstep(0.68, 0.96, u);
+        float breathe = 0.82 + 0.22 * sin(uTime * 2.2 + u * 6.0) + uBeatPulse * 0.16 + waveGlow * 0.35;
+        col = pow(col, vec3(1.22)) * 0.0155 * breathe * apexGuard;
+        alpha = grow * (0.75 + 0.25 * sin(uTime * 1.8 + phase * 30.0));
+        sz *= (0.75 + 0.25 * grow);
+      }
+
+      // -------------------------------------------------------------------
+      // KIND 12: PLAN B — 24,000 BREATHING HEART-CORE CELESTIAL ENERGY HELIX!
+      // Braided molten-gold & electric ice-blue stardust core rising from trunk swirl to crown star!
+      // -------------------------------------------------------------------
+      else {
+        float u = aux;
+        float tBirth = uTW - 0.05 + (1.0 - pow(max(0.0, 1.0 - u), 1.0 / 1.85)) * 5.45;
+        float age = uTime - tBirth;
+        if (age <= 0.0) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0;
+          vAlpha = 0.0; vCol = vec3(0.0); vKind = 12.0; return;
+        }
+        float settle = sstep(0.0, 0.55, age);
+        // Gentle counter-rotating celestial spiral breathing up the central axis!
+        pos.xz = rot2(pos.xz * (0.65 + 0.35 * settle), uTime * 0.62 - u * 1.2);
+        // Continuous upward-flowing harmonic energy pulse climbing from base whirlpool to crown!
+        float riseWave = pow(0.5 + 0.5 * sin(u * 16.0 - uTime * 4.8 + phase * 6.28), 3.2);
+        float birthFlash = exp(-age * 4.0);
+        float apexTame = 1.0 - 0.38 * sstep(0.72, 0.98, u);
+        float tw = 0.68 + 0.32 * sin(uTime * 4.6 + phase * 74.0);
+        col = mix(col, vec3(1.0, 0.98, 0.96), clamp(birthFlash * 0.65 + riseWave * 0.35, 0.0, 1.0));
+        col = pow(col, vec3(1.16)) * (0.14 + riseWave * 0.24 + birthFlash * 0.45 + uBeatPulse * 0.14 + waveGlow * 0.28) * apexTame;
+        alpha = settle * tw;
+        sz *= (0.92 + riseWave * 0.36 + birthFlash * 0.35);
+      }
+
+      // -------------------------------------------------------------------
+      // 树 <-> 立体爱心 形变：只作用于树体粒子（枝叶/花环/星芒/顶部心饰/树干/落星辉/星云/心跳螺旋）；
+      // 星海、远景星雪与片头/超新星残影保持原样。逐粒子错峰 + 旋流弧线，避免闪烁或整场切换。
+      // -------------------------------------------------------------------
+      if (uMorph > 0.0005 && (kind < 2.5 || (kind > 4.5 && kind < 5.5) || kind > 8.5)) {
+        float stag = phase * 0.34;
+        float mraw = clamp((uMorph - stag) / 0.66, 0.0, 1.0);
+        float mw = mraw * mraw * mraw * (mraw * (mraw * 6.0 - 15.0) + 10.0);
+        if (mw > 0.0005) {
+          const float heartCY = 0.05;
+          vec3 target = aHeart;
+          // 立体爱心缓慢自转 + 呼吸，保留前后层次与空间感
+          target.xz = rot2(target.xz, uTime * 0.16);
+          float breathe = 1.0 + 0.016 * sin(uTime * 1.15);
+          target.y = heartCY + (target.y - heartCY) * breathe + 0.045 * sin(uTime * 0.72);
+          target.xz *= 0.985 + 0.015 * sin(uTime * 1.15 + 0.6);
+          // 粒子在目标位置附近的轻微漂浮，让爱心“活着”而不是凝固的雕塑
+          target.x += sin(uTime * 0.9 + phase * 31.4) * 0.022;
+          target.y += cos(uTime * 0.8 + phase * 27.1) * 0.022;
+          target.z += sin(uTime * 0.7 + phase * 43.0) * 0.030;
+
+          float arc = sin(mw * 3.14159265);
+          vec3 p = mix(pos, target, mw);
+          // 中途绕轴旋流并微微上扬/外扩，形成连续的星河卷动
+          p.xz = rot2(p.xz, arc * (0.35 + 0.55 * sin(phase * 6.2831853)));
+          p.y += arc * (0.16 + 0.30 * phase);
+          p.xz *= 1.0 + arc * 0.08;
+          pos = p;
+          // 沿用原有色相与发光，仅收敛爱心态亮度避免叠加过曝
+          col *= mix(1.0, 0.86, mw);
+          sz *= mix(1.0, 0.94, mw);
+        }
+      }
+
+      // Live Mirror Reflection Pass across y = floorY (-2.65) with radial star-sea wave shimmer!
+      if (uReflect < 0.0) {
+        if (pos.y < floorY) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0;
+          vAlpha = 0.0; vCol = vec3(0.0); vKind = kind; return;
+        }
+        float hAbove = pos.y - floorY;
+        pos.y = floorY - hAbove;
+        float rDist = length(pos.xz);
+        float rip = sin(rDist * 3.8 - uTime * 3.4 + hAbove * 2.4) * (0.028 + 0.020 * hAbove);
+        pos.x += rip;
+        pos.z += rip * 0.7;
+        alpha *= 0.34 * exp(-hAbove * 0.30);
+        if (kind > 1.5 && kind < 2.5) alpha *= 0.38; // Keep mirror reflection silky, not cluttered with bright star discs!
+      }
+
+      // -------------------------------------------------------------------
+      // -------------------------------------------------------------------
+      // 诞生：所有粒子从场景中心的一点炸开到各自位置；只有开始飞出去之后才显形，
+      // 避免 85 万点在一点上叠加过曝（起点那一颗"光核"由背景着色器单独绘制）。
+      // 循环回 0s 时不再"光环凭空出现"；t >= 1.20s 之后这段完全不生效。
+      // -------------------------------------------------------------------
+      float delayR = phase * 0.45;
+      float gRaw = clamp((uTime - 0.06 - delayR) / 1.00, 0.0, 1.0);
+      if (gRaw < 0.999) {
+        float g = smoothstep(0.14, 0.95, gRaw);
+        vec3 seed = vec3(0.0, 0.55, 0.0);
+        vec3 scatter = vec3(sin(phase * 47.3 + kind * 3.1),
+                            cos(phase * 39.7 + kind * 5.7),
+                            sin(phase * 61.1 + kind * 2.3)) * 0.34 * pow(1.0 - g, 1.5);
+        pos = mix(seed + scatter, pos, g);
+        // 只有快落位时才显形（0.50-0.92）：避免"半路粒子"在半空连成一道亮柱
+        alpha *= smoothstep(0.50, 0.92, gRaw);
+        sz *= 0.45 + 0.55 * g;
+      }
+
+      vec4 clip = uVP * vec4(pos, 1.0);
+      gl_Position = clip;
+      float dist = max(clip.w, 0.38);
+      vCol = col;
+      vKind = kind;
+      vAlpha = alpha;
+      if (kind < 1.5 || (kind > 2.5 && kind < 3.5)) sz *= uParticleScale;
+      // Optical distance-aware clamp for Kind 2 starbursts + bold crisp caps for supernova & floor pearls!
+      float starMaxPt = mix(106.0, 198.0, sstep(4.2, 9.6, dist));
+      float maxPt = (kind > 1.5 && kind < 2.5) ? starMaxPt
+                  : (kind > 6.5 && kind < 8.5) ? 40.0
+                  : (kind > 2.5 && kind < 3.5) ? 24.0
+                  : 220.0;
+      float minPt = (kind > 6.5 && kind < 8.5) ? 4.4
+                  : (kind > 2.5 && kind < 3.5) ? 3.8
+                  : (kind > 3.5 && kind < 4.5) ? 1.4
+                  : 2.05;
+      gl_PointSize = clamp(sz * (uHeight * 0.52) / dist, minPt, maxPt);
+    }
+  `, `#version 300 es
+    precision highp float;
+    in vec3 vCol;
+    in float vKind;
+    in float vAlpha;
+    out vec4 fragColor;
+    void main() {
+      if (vAlpha <= 0.002) discard;
+      vec2 p = gl_PointCoord * 2.0 - 1.0;
+      float r2 = dot(p, p);
+      if (r2 > 1.0) discard;
+      float r = sqrt(r2);
+
+      float shape = 0.0;
+      if (vKind > 4.5 && vKind < 5.5) {
+        // Razor-sharp 8-point Star of Bethlehem
+        float core = exp(-r * 6.8);
+        float ray1 = exp(-abs(p.x) * 22.0) * exp(-abs(p.y) * 1.45);
+        float ray2 = exp(-abs(p.y) * 22.0) * exp(-abs(p.x) * 1.45);
+        vec2 rp = mat2(0.7071, -0.7071, 0.7071, 0.7071) * p;
+        float ray3 = exp(-abs(rp.x) * 26.0) * exp(-abs(rp.y) * 2.2) * 0.85;
+        float ray4 = exp(-abs(rp.y) * 26.0) * exp(-abs(rp.x) * 2.2) * 0.85;
+        shape = clamp(core * 1.9 + (ray1 + ray2 + ray3 + ray4) * 1.35, 0.0, 3.2);
+      } else if (vKind > 1.5 && vKind < 2.5) {
+        // RAZOR-SHARP blazing 8-point Swarovski optical diffraction starburst (ZERO circular sticker halo!)
+        float edgeFade = smoothstep(1.0, 0.68, r);
+        float core = exp(-r * 11.5);
+        float innerGlow = exp(-r * 5.8) * 0.28;
+        float r1 = exp(-abs(p.x) * 38.0) * exp(-abs(p.y) * 1.10);
+        float r2 = exp(-abs(p.y) * 38.0) * exp(-abs(p.x) * 1.10);
+        vec2 rp = mat2(0.7071, -0.7071, 0.7071, 0.7071) * p;
+        float r3 = exp(-abs(rp.x) * 44.0) * exp(-abs(rp.y) * 1.65) * 0.85;
+        float r4 = exp(-abs(rp.y) * 44.0) * exp(-abs(rp.x) * 1.65) * 0.85;
+        shape = clamp((core * 2.95 + innerGlow + (r1 + r2 + r3 + r4) * 1.95) * edgeFade, 0.0, 4.2);
+      } else if (vKind > 2.5 && vKind < 3.5) {
+        // Plump, crystal-clear luminous sapphire-blue & molten-gold floor pearl beads (zero blurry smear!)
+        float core = exp(-r2 * 7.8);
+        float glow = exp(-r * 4.2) * 0.30;
+        float rim = smoothstep(1.0, 0.42, r) * 0.14;
+        shape = core * 1.18 + glow + rim;
+      } else if (vKind > 6.5 && vKind < 8.5) {
+        // Crisp, blazing crystal-jewel spark + radiant 4-ray glint for 8.0s Crown Supernova & Fireworks!
+        float core = exp(-r2 * 7.6);
+        float glow = exp(-r * 4.0) * 0.34;
+        float glint = (exp(-abs(p.x) * 20.0) * exp(-abs(p.y) * 2.4) + exp(-abs(p.y) * 20.0) * exp(-abs(p.x) * 2.4)) * 0.52;
+        shape = core * 1.32 + glow + glint;
+      } else if (vKind > 3.5 && vKind < 4.5) {
+        // Creamy luminous large bokeh light orbs (soft glowing center + smooth edge fade!)
+        float core = exp(-r2 * 5.2);
+        float disc = smoothstep(1.0, 0.18, r) * 0.44;
+        shape = core * 1.15 + disc * 0.58;
+      } else if (vKind > 11.5) {
+        // Luminous Heart-Core Celestial Energy Helix bead
+        float core = exp(-r2 * 8.2);
+        float glow = exp(-r * 3.8) * 0.38;
+        shape = core * 1.20 + glow;
+      } else if (vKind > 10.5) {
+        // Silky soft volumetric inner stardust glow puff (zero hard edges!)
+        float puff = exp(-r2 * 3.8) * smoothstep(1.0, 0.12, r);
+        shape = puff;
+      } else if (vKind > 9.5) {
+        // Elongated cascading golden starlight teardrop
+        float core = exp(-r2 * 8.2);
+        float vStreak = exp(-abs(p.x) * 22.0) * exp(-abs(p.y) * 1.10) * 1.10;
+        float hGlint = exp(-abs(p.y) * 22.0) * exp(-abs(p.x) * 4.2) * 0.55;
+        shape = core * 1.35 + vStreak + hGlint;
+      } else {
+        // Ultra-crisp pinpoint diamond-glitter micro-sparkle (razor sharp, zero mushy blur!)
+        float core = exp(-r2 * 13.5);
+        float glow = exp(-r * 5.0) * 0.28;
+        float micro = (exp(-abs(p.x) * 22.0) * exp(-abs(p.y) * 5.5) + exp(-abs(p.y) * 22.0) * exp(-abs(p.x) * 5.5)) * 0.22;
+        shape = core + glow + micro;
+      }
+      fragColor = vec4(vCol * shape * vAlpha, 1.0);
+    }
+  `);
+
+  // =========================================================================
+  // 3. Separable 9-tap Gaussian Blur with Bright-Pass Threshold
+  // =========================================================================
+  const blurProg = makeProg(`#version 300 es
+    layout(location=0) in vec2 p; out vec2 uv;
+    void main(){ uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }
+  `, `#version 300 es
+    precision highp float;
+    in vec2 uv; out vec4 fragColor;
+    uniform sampler2D uTex;
+    uniform vec2 uDir;
+    uniform float uThresh;
+    vec3 sampleC(vec2 c){
+      vec3 v = texture(uTex, c).rgb;
+      if (uThresh > 0.0) {
+        float l = dot(v, vec3(0.2126, 0.7152, 0.0722));
+        v *= max(0.0, l - uThresh) / max(l, 0.0001);
+      }
+      return v;
+    }
+    void main() {
+      vec3 sum = sampleC(uv) * 0.227027;
+      sum += sampleC(uv + uDir * 1.384615) * 0.316216;
+      sum += sampleC(uv - uDir * 1.384615) * 0.316216;
+      sum += sampleC(uv + uDir * 3.230769) * 0.070270;
+      sum += sampleC(uv - uDir * 3.230769) * 0.070270;
+      fragColor = vec4(sum, 1.0);
+    }
+  `);
+
+  // =========================================================================
+  // 4. Master 1.5x Supersampled Downsample + Dual Bloom + Anamorphic Flare +
+  //    ACES Filmic Tonemap + Anti-Banding Triangular Dithering! (NO blurry zoom!)
+  // =========================================================================
+  const compProg = makeProg(`#version 300 es
+    layout(location=0) in vec2 p; out vec2 uv;
+    void main(){ uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }
+  `, `#version 300 es
+    precision highp float;
+    in vec2 uv; out vec4 fragColor;
+    uniform sampler2D uScene;
+    uniform sampler2D uBloom1;
+    uniform sampler2D uBloom2;
+    uniform sampler2D uFlare;
+    uniform vec2 uInvScene; // (1/SW, 1/SH)
+    uniform float uSS;      // 超采样倍率，1.0 时走单次采样
+    uniform float uTime;
+    vec3 aces(vec3 x){
+      return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+    }
+    float hash12(vec2 p){
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+    void main(){
+      vec3 hdr = texture(uScene, uv).rgb;
+      if (uSS > 1.001) {
+        // 超采样时才做 4-tap 旋转网格降采样 + 微反差锐化，1:1 渲染时省掉 8 次纹理采样
+        hdr = (
+          texture(uScene, uv + uInvScene * vec2( 0.38,  0.14)).rgb +
+          texture(uScene, uv + uInvScene * vec2(-0.14,  0.38)).rgb +
+          texture(uScene, uv + uInvScene * vec2(-0.38, -0.14)).rgb +
+          texture(uScene, uv + uInvScene * vec2( 0.14, -0.38)).rgb
+        ) * 0.25;
+        vec3 blurRef = (
+          texture(uScene, uv + uInvScene * vec2( 1.2,  0.0)).rgb +
+          texture(uScene, uv + uInvScene * vec2(-1.2,  0.0)).rgb +
+          texture(uScene, uv + uInvScene * vec2( 0.0,  1.2)).rgb +
+          texture(uScene, uv + uInvScene * vec2( 0.0, -1.2)).rgb
+        ) * 0.25;
+        hdr = max(vec3(0.0), hdr + (hdr - blurRef) * 0.22);
+      }
+
+      vec3 b1 = texture(uBloom1, uv).rgb;
+      vec3 b2 = texture(uBloom2, uv).rgb;
+      vec3 fl = texture(uFlare, uv).rgb;
+      vec3 col = hdr + b1 * 0.42 + b2 * 0.30 + fl * vec3(1.14, 0.94, 0.72) * 0.20;
+      col = aces(col * 1.08);
+      col = pow(col, vec3(1.0 / 2.2));
+
+      // Grade the original HDR scene as rose quartz while retaining neutral white sparks.
+      float light = dot(col, vec3(0.272, 0.570, 0.158));
+      float lavender = smoothstep(-0.3, 0.4, col.b - col.r);
+      vec3 rose = light * mix(vec3(1.20, 0.63, 0.89), vec3(1.06, 0.78, 1.16), lavender * 0.8);
+      col = mix(rose, vec3(light), 0.54 * smoothstep(0.68, 1.0, light));
+
+      // Gentle luxury vignette preserving deep obsidian corners
+      vec2 v = uv - 0.5;
+      col *= 1.0 - dot(v, v) * 0.24;
+
+      // Triangular-PDF 1-LSB film dithering -> ZERO dark-sky 8-bit banding!
+      float r1 = hash12(gl_FragCoord.xy + fract(uTime * 17.3) * 100.0);
+      float r2 = hash12(gl_FragCoord.xy + fract(uTime * 31.7) * 100.0 + 47.0);
+      col += (r1 + r2 - 1.0) * (1.2 / 255.0);
+
+      fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    }
+  `);
+
+  await initStep(0.42, '编译着色器');
+
+  // =========================================================================
+  // Build ~353,000 ULTRA-DENSE Pinpoint Diamond-Glitter 3D Particles (Reference-Grade Density!)
+  // =========================================================================
+  // =========================================================================
+  // 立体爱心目标云：为树体粒子预计算“爱心”目标位置（独立 PRNG，不改变原树形随机序列）
+  // 隐式三维心形曲面：(x² + 9/4 z² + y² − 1)³ − x² y³ − 9/80 z² y³ = 0
+  // 沿球面方向从心形内部射线求交得到半径表，粒子按角色落到壳面 / 勾边 / 心核 / 螺旋丝带 / 光环。
+  // =========================================================================
+  const hrng = mulberry32(0x5eed1426);
+  const HEART_S = 2.28, HEART_CY = 0.05;
+  const HEART_AZ = 96, HEART_EL = 48;
+  const heartRTab = new Float32Array(HEART_AZ * HEART_EL);
+  const heartF = (x, y, z) => {
+    const a = x * x + 2.25 * z * z + y * y - 1.0;
+    return a * a * a - x * x * y * y * y - 0.1125 * z * z * y * y * y;
+  };
+  const heartF2 = (x, y) => {
+    const a = x * x + y * y - 1.0;
+    return a * a * a - x * x * y * y * y;
+  };
+  (function buildHeartTable() {
+    for (let j = 0; j < HEART_EL; j++) {
+      const el = ((j + 0.5) / HEART_EL - 0.5) * Math.PI;
+      const ce = Math.cos(el), se = Math.sin(el);
+      for (let i = 0; i < HEART_AZ; i++) {
+        const az = (i / HEART_AZ) * Math.PI * 2;
+        const dx = ce * Math.cos(az), dy = se, dz = ce * Math.sin(az);
+        let lo = 0.02, hi = 0.05;
+        while (hi < 2.6 && heartF(dx * hi, dy * hi, dz * hi) < 0) { lo = hi; hi += 0.05; }
+        if (heartF(dx * hi, dy * hi, dz * hi) < 0) { heartRTab[j * HEART_AZ + i] = 1.2; continue; }
+        for (let k = 0; k < 22; k++) {
+          const m = (lo + hi) * 0.5;
+          if (heartF(dx * m, dy * m, dz * m) < 0) lo = m; else hi = m;
+        }
+        heartRTab[j * HEART_AZ + i] = (lo + hi) * 0.5;
+      }
+    }
+  })();
+  function heartRadius(az, el) {
+    const ja = (((az / (Math.PI * 2)) % 1) + 1) % 1 * HEART_AZ;
+    const je = clamp((el / Math.PI + 0.5) * HEART_EL - 0.5, 0, HEART_EL - 1.001);
+    const i0 = Math.floor(ja) % HEART_AZ, i1 = (i0 + 1) % HEART_AZ;
+    const j0 = Math.floor(je), j1 = Math.min(HEART_EL - 1, j0 + 1);
+    const fa = ja - Math.floor(ja), fe = je - j0;
+    const a = heartRTab[j0 * HEART_AZ + i0] * (1 - fa) + heartRTab[j0 * HEART_AZ + i1] * fa;
+    const b = heartRTab[j1 * HEART_AZ + i0] * (1 - fa) + heartRTab[j1 * HEART_AZ + i1] * fa;
+    return a * (1 - fe) + b * fe;
+  }
+  function heartSurfacePoint(az, el, radial) {
+    const ce = Math.cos(el), se = Math.sin(el);
+    const r = heartRadius(az, el) * (radial === undefined ? 1 : radial) * HEART_S;
+    return [ce * Math.cos(az) * r, se * r + HEART_CY, ce * Math.sin(az) * r];
+  }
+  function heartSliceRadius(a) {
+    const dx = Math.cos(a), dy = Math.sin(a);
+    let lo = 0.02, hi = 0.05;
+    while (hi < 1.8 && heartF2(dx * hi, dy * hi) < 0) { lo = hi; hi += 0.04; }
+    if (heartF2(dx * hi, dy * hi) < 0) return 1.0;
+    for (let k = 0; k < 22; k++) {
+      const m = (lo + hi) * 0.5;
+      if (heartF2(dx * m, dy * m) < 0) lo = m; else hi = m;
+    }
+    return (lo + hi) * 0.5;
+  }
+  function heartRandDir() {
+    const u = 2 * hrng() - 1;
+    return { az: hrng() * Math.PI * 2, el: Math.asin(u) };
+  }
+  function heartTarget(kind, aux, phase, r, g, b, x, y, z) {
+    // 花环 (kind 1)：化作 4 条贴着心形曲面盘旋的星河丝带
+    if (kind > 0.5 && kind < 1.5) {
+      const strand = Math.floor(phase * 4.0 + 0.0001);
+      const u = clamp(aux, 0, 1);
+      const az = strand * Math.PI * 0.5 + u * 4.5 * Math.PI * 2;
+      const el = -1.18 + u * 2.36 + 0.16 * Math.sin(u * 18.0 + strand * 1.7);
+      return heartSurfacePoint(az, el, 1.022 + hrng() * 0.055);
+    }
+    // 星芒 (kind 2)：落在心形壳面最亮的闪钻
+    if (kind > 1.5 && kind < 2.5) {
+      const d = heartRandDir();
+      return heartSurfacePoint(d.az, d.el, 1.012 + hrng() * 0.05);
+    }
+    // 顶部心饰与星环 (kind 5)：小爱心并入前缘轮廓，三层星环化作绕心倾斜光环
+    if (kind > 4.5 && kind < 5.5) {
+      if (aux >= 0.94) {
+        const a = hrng() * Math.PI * 2;
+        const r2 = heartSliceRadius(a) * HEART_S * (1.0 + (hrng() - 0.5) * 0.014);
+        return [Math.cos(a) * r2, Math.sin(a) * r2 + HEART_CY, (hrng() - 0.5) * 0.42];
+      }
+      const ring = Math.floor(aux * 3.0);
+      const a = Math.atan2(z, x);
+      const rad = HEART_S * (1.22 + ring * 0.17);
+      const px0 = Math.cos(a) * rad, pz0 = Math.sin(a) * rad;
+      const tx = 0.30 + ring * 0.05, tz = 0.12 - ring * 0.08;
+      const c1 = Math.cos(tx), s1 = Math.sin(tx);
+      const y1 = -pz0 * s1, z1 = pz0 * c1;
+      const c2 = Math.cos(tz), s2 = Math.sin(tz);
+      return [px0 * c2 - y1 * s2, px0 * s2 + y1 * c2 + HEART_CY + 0.18, z1];
+    }
+    // 树干 (kind 9)：化作心形内部的金铜脉络
+    if (kind > 8.5 && kind < 9.5) {
+      const d = heartRandDir();
+      const frac = 0.24 + 0.68 * Math.sqrt(hrng());
+      return heartSurfacePoint(d.az, d.el, frac);
+    }
+    // 落星辉 (kind 10)：沿心缘与壳面外缘闪烁的星火
+    if (kind > 9.5 && kind < 10.5) {
+      if (hrng() < 0.7) {
+        const a = hrng() * Math.PI * 2;
+        const r2 = heartSliceRadius(a) * HEART_S * (0.99 + hrng() * 0.07);
+        return [Math.cos(a) * r2, Math.sin(a) * r2 + HEART_CY, (hrng() - 0.5) * 1.25];
+      }
+      const d = heartRandDir();
+      return heartSurfacePoint(d.az, d.el, 1.04 + hrng() * 0.22);
+    }
+    // 心核星云 (kind 11)：心形内部的柔光体积
+    if (kind > 10.5 && kind < 11.5) {
+      const d = heartRandDir();
+      const frac = 0.18 + 0.78 * Math.pow(hrng(), 0.45);
+      return heartSurfacePoint(d.az, d.el, frac);
+    }
+    // 心跳螺旋 (kind 12)：金 / 冰蓝双股能量丝带绕心盘旋
+    if (kind > 11.5) {
+      const u = clamp(aux, 0, 1);
+      const isBlue = b > r + 0.12 && b >= g - 0.02;
+      const az = (isBlue ? Math.PI : 0.0) + u * 4.2 * Math.PI * 2;
+      const el = -1.26 + u * 2.52;
+      const radial = (isBlue ? 0.94 : 1.015) + (hrng() - 0.5) * 0.035;
+      return heartSurfacePoint(az, el, radial);
+    }
+    // 枝叶与内部填充 (kind 0)：70% 壳面、11% 勾边、13% 内部、6% 柔光外晕
+    const roll = hrng();
+    if (roll < 0.70) {
+      const d = heartRandDir();
+      return heartSurfacePoint(d.az, d.el, 1.0 + 0.05 * Math.pow(hrng(), 1.6));
+    }
+    if (roll < 0.81) {
+      const a = hrng() * Math.PI * 2;
+      const r2 = heartSliceRadius(a) * HEART_S * (1.0 + (hrng() - 0.5) * 0.012);
+      return [Math.cos(a) * r2, Math.sin(a) * r2 + HEART_CY, (hrng() - 0.5) * 0.55];
+    }
+    if (roll < 0.94) {
+      const d = heartRandDir();
+      return heartSurfacePoint(d.az, d.el, 0.22 + 0.72 * Math.pow(hrng(), 0.5));
+    }
+    const d = heartRandDir();
+    return heartSurfacePoint(d.az, d.el, 1.035 + hrng() * 0.085);
+  }
+
+  const positions = [], colors = [], metas = [], heartPositions = [];
+  function pushP(x, y, z, r, g, b, size, kind, aux) {
+    positions.push(x, y, z);
+    colors.push(r, g, b);
+    const phase = rng();
+    metas.push(size, phase, kind, aux);
+    if (kind < 2.5 || (kind > 4.5 && kind < 5.5) || kind > 8.5) {
+      const hp = heartTarget(kind, aux, phase, r, g, b, x, y, z);
+      heartPositions.push(hp[0], hp[1], hp[2]);
+    } else {
+      heartPositions.push(0, 0, 0);
+    }
+  }
+
+  const floorY = -2.65;
+  const baseY = -1.52;
+  const treeH = 4.66;
+  const maxR = 3.08; // Dramatic sweeping concave bell-skirt matching reference image!
+  const topY = baseY + treeH + 0.24; // +3.38
+  const tiers = 9;   // 9 BOLD, UNMISTAKABLE CASCADING CRYSTAL PINE BOUGH TIERS!
+
+  // Helper: exact concave reference-tree silhouette radius at normalized height u
+  function treeProfileR(u) {
+    return Math.pow(Math.max(0.0, 1.0 - u * 0.96), 1.58) * maxR + 0.12;
+  }
+
+  // =========================================================================
+  // Layer 1 (Kind 0): ~433,000 ULTRA-DENSE 9-TIER ARCHING CRYSTAL PINE BOUGHS & JEWEL V-NEEDLES!
+  // 2x density upgrade + rich colorful Swarovski jewel sparks woven into gold/diamond/lavender boughs!
+  // =========================================================================
+  for (let tIdx = 0; tIdx < tiers; tIdx++) {
+    const uTier = tIdx / (tiers - 0.55); // 0.0 at flared bottom skirt -> ~0.95 near crown
+    const tierMaxR = treeProfileR(uTier);
+    const branchCount = Math.max(8, Math.round(26 - uTier * 18));
+    // Allocate ultra-dense particle budget proportional to 2D surface area so the entire tree is lush & packed!
+    const tierWeight = Math.pow(1.0 - uTier * 0.78, 1.50);
+    const ptsPerBranch = Math.max(700, Math.round(4700 * tierWeight));
+    const tierY0 = baseY + uTier * treeH + 0.20 * (1.0 - uTier);
+
+    for (let bIdx = 0; bIdx < branchCount; bIdx++) {
+      // Staggered sweeping fronds around the trunk
+      const baseAng = (bIdx / branchCount) * Math.PI * 2 + tIdx * 0.618 * Math.PI + (rng() - 0.5) * 0.10;
+      const bLen = tierMaxR * (0.94 + rng() * 0.14);
+      const swirlSweep = 0.44 + rng() * 0.14; // Graceful sweeping arc curl!
+
+      for (let k = 0; k < ptsPerBranch; k++) {
+        const s = Math.pow(rng(), 0.68); // Dense toward the sweeping illuminated outer bough arcs!
+        const rad = 0.06 + s * bLen;
+        const ang = baseAng + s * swirlSweep;
+        // Catenary swooping pine bough: arches gently downward in middle, then flares gracefully outward/upward at the glowing tip!
+        const catenaryDrop = (-0.42 * Math.sin(s * Math.PI * 0.78) + 0.11 * Math.pow(s, 3.0)) * (1.0 - uTier * 0.52);
+        const bx = Math.cos(ang) * rad;
+        const bz = Math.sin(ang) * rad;
+        const by = tierY0 + catenaryDrop;
+
+        const tx = Math.cos(ang), tz = Math.sin(ang);
+        const sx = -tz, sz = tx;
+
+        const isSpine = k < ptsPerBranch * 0.42; // 42% blazing frosted diamond-white & silver-lavender arching bough ridge!
+        let px, py, pz, cr, cg, cb, szP;
+
+        if (isSpine) {
+          // Luminous sweeping bough rim/crest (creates unmistakable bold layered bough arcs!)
+          const crestSpread = (0.030 + 0.072 * Math.sin(s * Math.PI)) * (1.0 - uTier * 0.45);
+          const jitter = (rng() - 0.5) * crestSpread;
+          px = bx + sx * jitter;
+          pz = bz + sz * jitter;
+          py = by + 0.045 + (rng() - 0.5) * 0.032;
+
+          const spRoll = rng();
+          if (s > 0.42 && spRoll < 0.50) {
+            const lav = rng() < 0.48;
+            cr = lav ? 0.90 : 1.00;
+            cg = lav ? 0.80 : 0.98;
+            cb = 1.00;
+          } else if (spRoll < 0.70) {
+            cr = 1.00; cg = 0.95; cb = 0.88; // Pearl-champagne spine highlight
+          } else if (spRoll < 0.82) {
+            cr = 1.00; cg = 0.78; cb = 0.26; // Molten gold crest accent
+          } else if (spRoll < 0.93) {
+            cr = 1.00; cg = 0.42; cb = 0.78; // Sakura rose-pink jewel highlight!
+          } else {
+            cr = 0.30; cg = 0.78; cb = 1.00; // Sapphire-cyan crystal spark
+          }
+          const tipBoost = 1.16 + 0.42 * Math.pow(s, 1.4);
+          cr *= tipBoost; cg *= tipBoost; cb *= tipBoost;
+          szP = 0.020 + rng() * 0.039 * (0.72 + 0.48 * s);
+        } else {
+          // 58% lush feathered V-shaped crystal pine needles + prismatic pink/gold/sapphire jewel accents!
+          const sideSign = (k % 2 === 0) ? 1.0 : -1.0;
+          const needleLen = (0.11 + 0.32 * Math.sin(s * Math.PI * 0.90 + 0.14)) * (1.0 - uTier * 0.48);
+          const nFrac = Math.pow(rng(), 0.68);
+          const fwd = nFrac * needleLen * 0.56;
+          const lat = sideSign * nFrac * needleLen * 0.86;
+          const vDrop = -nFrac * needleLen * 0.34 + (rng() - 0.5) * 0.038;
+
+          px = bx + tx * fwd + sx * lat;
+          pz = bz + tz * fwd + sz * lat;
+          py = by + vDrop;
+
+          const shade = 0.60 + 0.40 * (1.0 - nFrac * 0.42);
+          const cRoll = rng();
+          if (nFrac > 0.74 && cRoll < 0.40) {
+            cr = 0.94; cg = 0.84; cb = 1.00; // Frosted diamond-lavender needle tips
+          } else if (cRoll < 0.40) {
+            cr = 1.00; cg = 0.72 + rng() * 0.16; cb = 0.18 + rng() * 0.16; // Warm molten gold core
+          } else if (cRoll < 0.60) {
+            cr = 1.00; cg = 0.94; cb = 0.82; // Champagne diamond ivory
+          } else if (cRoll < 0.76) {
+            cr = 1.00; cg = 0.38 + rng() * 0.18; cb = 0.74 + rng() * 0.14; // Lush Sakura & Rose-Pink crystals!
+          } else if (cRoll < 0.84) {
+            cr = 0.84; cg = 0.46; cb = 1.00; // Amethyst-orchid violet jewel
+          } else if (cRoll < 0.92) {
+            cr = 0.24; cg = 0.72; cb = 1.00; // Sapphire ice-blue crystal
+          } else if (cRoll < 0.97) {
+            cr = 0.24; cg = 0.96; cb = 0.78; // Emerald-aqua mint crystal
+          } else {
+            cr = 1.00; cg = 0.48; cb = 0.28; // Ruby-coral warm fire facet
+          }
+          cr *= shade; cg *= shade; cb *= shade;
+          szP = 0.015 + rng() * 0.030;
+        }
+        const uNorm = clamp((py - baseY) / treeH, 0.005, 0.995);
+        pushP(px, py, pz, cr, cg, cb, szP, 0.0, uNorm);
+      }
+    }
+  }
+
+  // Layer 1B (Kind 0 Interior Filler — Plan A): 110,000 Lush Mid-Interior Sub-Branch & Jewel Volume Particles!
+  // Fills the 14%..74% interior volume between the 9 main outer tiers so the tree reads solid & velvety, NEVER hollow!
+  for (let i = 0; i < 110000; i++) {
+    // Area-balanced vertical distribution (denser in the wide lower-to-mid 70% where hollowness was most visible!)
+    const u = Math.pow(rng(), 1.48) * 0.88 + 0.02;
+    const maxAtU = treeProfileR(u);
+    // Pack organically into the inner/mid 3D core volume (14%..76% radius), clustered into staggered inner bough whorls
+    const rFrac = 0.14 + 0.62 * Math.sqrt(rng());
+    const rad = maxAtU * rFrac;
+    const whorlArm = (i % 7);
+    const theta = (whorlArm / 7) * Math.PI * 2 + u * 9.5 + (rng() - 0.5) * 0.78;
+    const droop = -0.18 * rFrac * (1.0 - u * 0.5);
+    const px = Math.cos(theta) * rad;
+    const pz = Math.sin(theta) * rad;
+    const py = baseY + u * treeH + droop + (rng() - 0.5) * 0.18;
+
+    // Deeper, richer warm interior jewel palette (creates stunning 3D foreground-to-interior depth!)
+    const depthShade = 0.52 + 0.32 * rFrac; // Subtle depth shading so outer white-lavender boughs pop crisply in front!
+    const cp = rng();
+    let cr, cg, cb;
+    if (cp < 0.44) { cr = 1.00; cg = 0.70 + rng() * 0.14; cb = 0.18 + rng() * 0.12; }       // Rich Warm Molten Gold
+    else if (cp < 0.64) { cr = 1.00; cg = 0.40 + rng() * 0.16; cb = 0.76 + rng() * 0.12; }  // Lush Sakura Rose-Pink
+    else if (cp < 0.80) { cr = 0.24; cg = 0.72; cb = 1.00; }                                // Deep Sapphire Ice-Blue
+    else if (cp < 0.92) { cr = 1.00; cg = 0.92; cb = 0.82; }                                // Soft Champagne Pearl
+    else { cr = 0.84; cg = 0.48; cb = 1.00; }                                               // Amethyst Violet Jewel
+    pushP(px, py, pz, cr * depthShade, cg * depthShade, cb * depthShade, 0.017 + rng() * 0.029, 0.0, clamp(u, 0.01, 0.96));
+  }
+
+  // Layer 2 (Kind 1): 72,000 Ultra-Dense Scalloped Concave Crystal-Lavender, Gold & Prismatic Ribbons!
+  for (let strand = 0; strand < 4; strand++) {
+    const offset = strand * (Math.PI * 0.5);
+    const nPerStrand = 18000;
+    for (let i = 0; i < nPerStrand; i++) {
+      const u = i / nPerStrand;
+      const turns = 4.5;
+      const theta = u * turns * Math.PI * 2 + offset;
+      const tierWave = Math.sin(u * tiers * Math.PI * 2);
+      const scatter = Math.pow(rng(), 2.1) * 0.105 * (rng() < 0.5 ? -1 : 1);
+      const rad = (treeProfileR(u) * (1.03 + 0.05 * tierWave)) + scatter;
+      const y = baseY + u * treeH + tierWave * 0.045 + (rng() - 0.5) * 0.050;
+      const ph = (strand + rng() * 0.96) / 4.0;
+      positions.push(Math.cos(theta) * rad, y, Math.sin(theta) * rad);
+      const jewelSpark = rng();
+      if (jewelSpark < 0.14) {
+        const j = Math.floor(rng() * 4);
+        if (j === 0) colors.push(0.32, 0.80, 1.0);       // Sapphire jewel spark
+        else if (j === 1) colors.push(1.0, 0.40, 0.76);  // Rose-magenta spark
+        else if (j === 2) colors.push(0.84, 0.48, 1.0);  // Amethyst spark
+        else colors.push(0.28, 0.96, 0.80);              // Aqua-emerald spark
+      } else if (strand === 0) colors.push(1.0, 0.98, 1.0);
+      else if (strand === 1) colors.push(0.86, 0.76, 1.0);
+      else if (strand === 2) colors.push(1.0, 0.78 + rng() * 0.16, 0.24);
+      else colors.push(0.76, 0.90, 1.0);
+      metas.push(0.018 + rng() * 0.034, ph, 1.0, u);
+    }
+  }
+
+  // Layer 3 (Kind 2): 310 BIG, BLAZING Swarovski Diamond Starbursts — EXTRA PINK & SAKURA ROSE FLARES!
+  // ~40% rich pink/rose-sakura diamond starbursts + diamond white, molten gold, sapphire blue & amethyst!
+  for (let i = 0; i < 310; i++) {
+    const isHero = i < 64;
+    const tIdx = Math.floor(Math.pow(rng(), 1.42) * tiers);
+    const uTier = tIdx / (tiers - 0.55);
+    const u = clamp(uTier + (rng() - 0.5) * 0.042, 0.02, 0.94);
+    const theta = rng() * Math.PI * 2;
+    const rad = treeProfileR(u) * (0.95 + rng() * 0.13);
+    const pal = i % 10;
+    let r, g, b;
+    if (pal === 0 || pal === 3) { r = 1.00; g = 0.38; b = 0.76; }       // Vivid Rose-Pink Diamond Flare!
+    else if (pal === 5 || pal === 8) { r = 1.00; g = 0.58; b = 0.86; }  // Dreamy Sakura-Blush Pink Flare!
+    else if (pal === 1 || pal === 6) { r = 1.00; g = 0.99; b = 1.00; }  // Blazing Pure Diamond White
+    else if (pal === 2 || pal === 7) { r = 1.00; g = 0.82; b = 0.28; }  // Radiant Molten Gold
+    else if (pal === 4) { r = 0.30; g = 0.80; b = 1.00; }               // Electric Ice Sapphire Blue
+    else { r = 0.88; g = 0.64; b = 1.00; }                              // Luminous Amethyst Lavender
+    const sz = isHero
+      ? (0.44 + Math.pow(rng(), 1.38) * 0.34)   // BIG blazing hero optical diamond starbursts!
+      : (0.17 + Math.pow(rng(), 1.75) * 0.25);  // Crisp bright jewel accent starbursts!
+    pushP(Math.cos(theta)*rad, baseY + u*treeH, Math.sin(theta)*rad, r, g, b, sz, 2.0, u);
+  }
+
+  // Layer 4 (Kind 3): 62,000 BOLD, CRYSTAL-CLEAR 2D-Gaussian Golden-Blue Galaxy Star-Sea Pearls!
+  // True 2D Rayleigh/Gaussian radial profile: ZERO center singularity white hotspot & ZERO circular seam!
+  for (let i = 0; i < 62000; i++) {
+    let dist, theta, bandType = 0;
+    if (i < 44000) {
+      // 2D Gaussian radial distribution: uniform lush peak at center without 1/r pile-up, silky feather to r = 13!
+      dist = Math.min(13.0, Math.sqrt(-Math.log(1.0 - rng() * 0.996)) * 3.15);
+      theta = rng() * Math.PI * 2;
+      const swirlVal = Math.sin(theta * 2.0 + dist * 1.28);
+      bandType = (swirlVal + (rng() - 0.5) * 0.26) > -0.04 ? 1 : 0;
+    } else {
+      const arm = i % 4;
+      dist = Math.min(13.2, 0.55 + Math.sqrt(-Math.log(1.0 - rng() * 0.994)) * 3.85);
+      theta = arm * (Math.PI * 0.5) + dist * 0.66 + (rng() - 0.5) * (0.62 + dist * 0.09);
+      bandType = (arm % 2 === 0) ? 1 : 0;
+    }
+    const fade = Math.max(0.20, Math.exp(-dist * 0.130));
+    const cPick = rng();
+    let cr, cg, cb;
+    if (bandType === 1) {
+      if (cPick < 0.46) { cr = 0.08; cg = 0.46; cb = 1.00; }       // Deep Royal Sapphire Blue
+      else if (cPick < 0.78) { cr = 0.22; cg = 0.78; cb = 1.00; }  // Luminous Electric Ice-Blue
+      else if (cPick < 0.90) { cr = 0.78; cg = 0.92; cb = 1.00; }  // Frost Diamond Blue-White
+      else { cr = 1.00; cg = 0.48; cb = 0.82; }                    // Sakura Pink Accent Spark
+    } else {
+      if (cPick < 0.60) { cr = 1.00; cg = 0.76; cb = 0.22; }       // Molten Gold
+      else if (cPick < 0.84) { cr = 1.00; cg = 0.95; cb = 0.86; }  // Diamond Champagne White
+      else if (cPick < 0.94) { cr = 0.22; cg = 0.72; cb = 1.00; }  // Sapphire Sparkle
+      else { cr = 1.00; cg = 0.46; cb = 0.80; }                    // Rose-Pink Accent
+    }
+    pushP(
+      Math.cos(theta) * dist,
+      floorY,
+      Math.sin(theta) * dist,
+      cr * fade, cg * fade, cb * fade,
+      0.044 + rng() * 0.068, 3.0, dist
+    );
+  }
+
+  // Layer 5 (Kind 4): Sparse LARGER Luminous Cosmos Orbs & Drifting Bokeh (ZERO tiny noisy background dust!)
+  for (let i = 0; i < 110; i++) {
+    const th = rng() * Math.PI * 2;
+    const ph = Math.acos(2 * rng() - 1);
+    const rr = 17.5 + rng() * 13.5;
+    const cp = rng();
+    let cr, cg, cb;
+    if (cp < 0.38) { cr = 1.0; cg = 0.84; cb = 0.42; }       // Warm Gold Orb
+    else if (cp < 0.72) { cr = 0.34; cg = 0.80; cb = 1.0; }  // Sapphire Blue Orb
+    else if (cp < 0.88) { cr = 1.0; cg = 0.54; cb = 0.84; }  // Soft Sakura Pink Orb
+    else { cr = 1.0; cg = 0.97; cb = 0.95; }                 // Diamond White Orb
+    pushP(
+      rr * Math.sin(ph) * Math.cos(th),
+      Math.abs(rr * Math.cos(ph)) - 2.0,
+      rr * Math.sin(ph) * Math.sin(th),
+      cr, cg, cb, 0.085 + rng() * 0.115, 4.0, 0.82
+    );
+  }
+  for (let i = 0; i < 135; i++) {
+    const sz = 0.095 + rng() * 0.145; // Exclusively sparse, larger glowing bokeh light orbs!
+    const cp = rng();
+    let cr, cg, cb;
+    if (cp < 0.42) { cr = 1.0; cg = 0.82; cb = 0.34; }       // Warm Gold Bokeh
+    else if (cp < 0.74) { cr = 0.28; cg = 0.78; cb = 1.0; }  // Sapphire Blue Bokeh
+    else if (cp < 0.90) { cr = 1.0; cg = 0.50; cb = 0.82; }  // Rose-Pink Bokeh
+    else { cr = 1.0; cg = 0.97; cb = 0.92; }                 // Champagne White Bokeh
+    pushP((rng()-0.5)*21.0, (rng()-0.5)*13.5, (rng()-0.5)*16.5,
+      cr, cg, cb, sz, 4.0, rng() * 0.55);
+  }
+
+  // Layer 6 (Kind 5): a camera-facing rose crystal heart in the original astrolabe rings.
+  const heartCount = 643;
+  for (let i = 0; i < heartCount; i++) {
+    const outline = i < 440;
+    const a = outline ? i / 440 * Math.PI * 2 : rng() * Math.PI * 2;
+    const spread = outline ? 0.94 + rng() * 0.09 : Math.sqrt(rng()) * 0.88;
+    const x = 16 * Math.pow(Math.sin(a), 3);
+    const y = 13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a);
+    const roseGreen = outline ? 0.54 + rng() * 0.33 : 0.38 + rng() * 0.38;
+    const shade = outline ? 0.75 + rng() * 0.25 : 0.44 + rng() * 0.36;
+    pushP(x * spread * 0.027, topY + (y + 2.5) * spread * 0.027, (rng() - 0.5) * 0.05,
+      shade, roseGreen * shade, (0.85 + rng() * 0.15) * shade,
+      (outline ? 0.036 : 0.027) + rng() * 0.023, 5.0, 0.99);
+  }
+  for (let ring = 0; ring < 3; ring++) {
+    const rad = 0.48 + ring * 0.21;
+    const nPts = 720;
+    for (let i = 0; i < nPts; i++) {
+      const a = (i / nPts) * Math.PI * 2;
+      const isJewel = (i % 60 === 0);
+      const cp = rng();
+      let cr, cg, cb;
+      if (ring === 1) {
+        // ONLY the middle ring is vivid Electric Ice-Blue!
+        if (isJewel) { cr = 0.78; cg = 0.97; cb = 1.00; }
+        else if (cp < 0.65) { cr = 0.22; cg = 0.84; cb = 1.00; }
+        else { cr = 0.42; cg = 0.92; cb = 1.00; }
+      } else {
+        // Inner & outer rings remain opulent Molten Champagne-Gold & Diamond White!
+        if (isJewel) { cr = 1.00; cg = 0.98; cb = 0.92; }
+        else if (cp < 0.32) { cr = 1.00; cg = 0.95; cb = 0.86; }
+        else { cr = 1.00; cg = 0.79; cb = 0.26; }
+      }
+      pushP(Math.cos(a)*rad, topY + (rng()-0.5)*0.026, Math.sin(a)*rad,
+        cr, cg, cb,
+        isJewel ? (0.046 + rng()*0.026) : (0.025 + rng()*0.025), 5.0, (ring + 0.25) / 3.0);
+    }
+  }
+
+  // Layer 7 (Kind 6): 36,000 OPULENT IMPERIAL GILDED ASTROLABE STAR-RINGS + SLEEK JEWEL GEMS + WAKES + CORE!
+  for (let ring = 0; ring < 3; ring++) {
+    // 7,600 lush continuous multi-band golden-diamond & jewel filigree rails per ring!
+    for (let i = 0; i < 7600; i++) {
+      const a = (i / 7600) * Math.PI * 2 + (rng() - 0.5) * 0.003;
+      const subBand = i % 5;
+      const railOffset = (subBand === 0) ? 0.0 : (subBand === 1 ? 0.042 : (subBand === 2 ? -0.042 : (rng() - 0.5) * 0.058));
+      const rad = 1.0 + railOffset + (rng() - 0.5) * 0.014;
+      const yJit = (rng() - 0.5) * (subBand < 3 ? 0.018 : 0.048);
+      const cp = rng();
+      let cr, cg, cb;
+      if (cp < 0.46) { cr = 1.00; cg = 0.78; cb = 0.24; }       // Molten Imperial Gold
+      else if (cp < 0.74) { cr = 1.00; cg = 0.97; cb = 0.92; }  // Diamond Champagne White
+      else if (cp < 0.84) { cr = 0.88; cg = 0.66; cb = 1.00; }  // Amethyst Violet
+      else if (cp < 0.92) { cr = 0.34; cg = 0.84; cb = 1.00; }  // Ice Sapphire Glint
+      else { cr = 1.00; cg = 0.44; cb = 0.78; }                 // Rose-Magenta Jewel Glint
+      pushP(
+        Math.cos(a) * rad, yJit, Math.sin(a) * rad,
+        cr, cg, cb, 0.025 + rng() * 0.032,
+        6.0, ((ring + rng() * 0.58) / 3.0) * 0.92
+      );
+    }
+    // 2,600 sweeping luminous comet-dust wake particles streaming gracefully off each spinning ring!
+    for (let i = 0; i < 2600; i++) {
+      const a = rng() * Math.PI * 2;
+      const rad = 1.0 + (rng() - 0.42) * 0.18;
+      const yJit = (rng() - 0.5) * 0.13;
+      const cp = rng();
+      const cr = cp < 0.52 ? 1.0 : (cp < 0.78 ? 0.86 : 0.38);
+      const cg = cp < 0.52 ? 0.82 : (cp < 0.78 ? 0.70 : 0.84);
+      const cb = cp < 0.52 ? 0.28 : 1.0;
+      pushP(
+        Math.cos(a) * rad, yJit, Math.sin(a) * rad,
+        cr, cg, cb, 0.022 + rng() * 0.032,
+        6.0, ((ring + 0.64 + rng() * 0.18) / 3.0) * 0.92
+      );
+    }
+    // 600 razor-crisp diamond-cut jewel points (12 sleek sharp pinpoint gems per ring — NO cotton blobs!)
+    for (let n = 0; n < 12; n++) {
+      const a0 = (n / 12) * Math.PI * 2;
+      for (let j = 0; j < 50; j++) {
+        const isRadialSpike = (j % 2 === 0);
+        const s = (rng() - 0.5);
+        const a = a0 + (isRadialSpike ? s * 0.006 : s * 0.024);
+        const rad = 1.0 + (isRadialSpike ? s * 0.11 : s * 0.012);
+        const yJit = (rng() - 0.5) * 0.018;
+        const isJewel = (n % 2 === 1);
+        const cr = isJewel ? (ring === 0 ? 1.0 : (ring === 1 ? 0.36 : 0.88)) : 1.0;
+        const cg = isJewel ? (ring === 0 ? 0.46 : (ring === 1 ? 0.86 : 0.64)) : 0.98;
+        const cb = isJewel ? (ring === 0 ? 0.78 : 1.0) : 0.90;
+        pushP(
+          Math.cos(a) * rad, yJit, Math.sin(a) * rad,
+          cr, cg, cb, 0.020 + rng() * 0.032,
+          6.0, ((ring + 0.86 + rng() * 0.12) / 3.0) * 0.92
+        );
+      }
+    }
+  }
+  // 3,600 blazing swirling energy singularity core particles right at center (0.0 -> 1.0s)!
+  for (let i = 0; i < 3600; i++) {
+    const u = rng() * 2 - 1;
+    const th = rng() * Math.PI * 2;
+    const s = Math.sqrt(1 - u * u);
+    const rr = Math.pow(rng(), 0.75);
+    const cp = rng();
+    const cr = cp < 0.55 ? 1.0 : (cp < 0.82 ? 1.0 : 0.84);
+    const cg = cp < 0.55 ? 0.84 : (cp < 0.82 ? 0.98 : 0.78);
+    const cb = cp < 0.55 ? 0.30 : (cp < 0.82 ? 0.92 : 1.0);
+    pushP(s * Math.cos(th) * rr, u * rr * 0.65, s * Math.sin(th) * rr, cr, cg, cb, 0.022 + rng() * 0.036, 6.0, 0.96);
+  }
+
+  // Layer 8 (Kind 7): 42,000 MASSIVE Shockwaves (14,000 @ 1.0s Ignition + 28,000 3-Stage Supernova @ 8.0s!)
+  // 7A: 14,000 triple-dense expanding gold/diamond/jewel shockwave rings @ t = 1.00s!
+  for (let i = 0; i < 14000; i++) {
+    const a = rng() * Math.PI * 2;
+    const sub = rng();
+    const cp = rng();
+    let cr, cg, cb;
+    if (cp < 0.48) { cr = 1.00; cg = 0.80; cb = 0.26; }
+    else if (cp < 0.78) { cr = 1.00; cg = 0.97; cb = 0.90; }
+    else if (cp < 0.88) { cr = 0.88; cg = 0.72; cb = 1.00; }
+    else if (cp < 0.95) { cr = 0.38; cg = 0.84; cb = 1.00; }
+    else { cr = 1.00; cg = 0.48; cb = 0.78; }
+    pushP(Math.cos(a), (rng()-0.5)*0.44, Math.sin(a),
+      cr, cg, cb, 0.024 + rng()*0.038, 7.0, sub * 0.44);
+  }
+  // 7B Stage 1 (5,500 BIG BOLD pts): Dual Intersecting Tilted Supernova Shockwave Halo Rings @ t = 8.00s!
+  for (let i = 0; i < 5500; i++) {
+    const a = rng() * Math.PI * 2;
+    const tilt = (i < 2750)
+      ? Math.sin(a) * 0.24 + (rng() - 0.5) * 0.14
+      : Math.cos(a) * -0.44 + (rng() - 0.5) * 0.14;
+    const dx = Math.cos(a), dy = tilt, dz = Math.sin(a);
+    const cp = rng();
+    let cr, cg, cb;
+    if (cp < 0.45) { cr = 1.00; cg = 0.82; cb = 0.26; }
+    else if (cp < 0.74) { cr = 1.00; cg = 0.98; cb = 0.94; }
+    else if (cp < 0.87) { cr = 1.00; cg = 0.46; cb = 0.80; }
+    else { cr = 0.34; cg = 0.82; cb = 1.00; }
+    pushP(dx, dy, dz, cr, cg, cb, 0.062 + rng() * 0.086, 7.0, 0.56);
+  }
+  // 7B Stage 2 (7,500 BIG CRISP pts): Crystal-Clear 3D Spherical Diamond & Prismatic Jewel Supernova Orbs @ t = 8.00s!
+  for (let i = 0; i < 7500; i++) {
+    const u = rng() * 2 - 1;
+    const th = rng() * Math.PI * 2;
+    const s = Math.sqrt(1 - u * u);
+    const dx = s * Math.cos(th), dy = u, dz = s * Math.sin(th);
+    const cp = rng();
+    let cr, cg, cb;
+    if (cp < 0.36) { cr = 1.00; cg = 0.80; cb = 0.24; }
+    else if (cp < 0.62) { cr = 1.00; cg = 0.97; cb = 0.92; }
+    else if (cp < 0.78) { cr = 1.00; cg = 0.42; cb = 0.78; }
+    else if (cp < 0.90) { cr = 0.30; cg = 0.82; cb = 1.00; }
+    else { cr = 0.86; cg = 0.56; cb = 1.00; }
+    pushP(dx, dy, dz, cr, cg, cb, 0.062 + rng() * 0.094, 7.0, 0.74);
+  }
+  // 7B Stage 3 (8,000 BIG CRISP pts = 1,000 Radial Comet-Tail Spark Jets x 8 segments) blasting out of crown @ t = 8.00s!
+  for (let rIdx = 0; rIdx < 1000; rIdx++) {
+    const u = rng() * 2 - 1;
+    const th = rng() * Math.PI * 2;
+    const s = Math.sqrt(1 - u * u);
+    const dx = s * Math.cos(th), dy = u * 0.82 + 0.14, dz = s * Math.sin(th);
+    const rayPhase = rng();
+    const cp = rng();
+    let cr, cg, cb;
+    if (cp < 0.40) { cr = 1.00; cg = 0.82; cb = 0.26; }
+    else if (cp < 0.66) { cr = 1.00; cg = 0.98; cb = 0.94; }
+    else if (cp < 0.82) { cr = 1.00; cg = 0.44; cb = 0.78; }
+    else if (cp < 0.92) { cr = 0.32; cg = 0.84; cb = 1.00; }
+    else { cr = 0.86; cg = 0.56; cb = 1.00; }
+    for (let seg = 0; seg < 8; seg++) {
+      const lag = seg / 8.0;
+      positions.push(dx, dy, dz);
+      colors.push(cr, cg, cb);
+      metas.push(0.052 + (1.0 - lag) * 0.068, rayPhase, 7.0, 0.842 + lag * 0.152);
+    }
+  }
+
+  // Layer 9 (Kind 8): 12,000 BIG BOLD Luxury Champagne-Gold, Pink, Sapphire & Diamond 3D Fireworks!
+  for (let fw = 0; fw < 4; fw++) {
+    const rays = 300, perRay = 10;
+    for (let rIdx = 0; rIdx < rays; rIdx++) {
+      const u = rng() * 2 - 1;
+      const th = rng() * Math.PI * 2;
+      const s = Math.sqrt(1 - u * u);
+      const dx = s * Math.cos(th), dy = u, dz = s * Math.sin(th);
+      const pal = (fw + rIdx) % 5;
+      let cr, cg, cb;
+      if (pal === 0) { cr = 1.00; cg = 0.82; cb = 0.26; }
+      else if (pal === 1) { cr = 1.00; cg = 0.97; cb = 0.92; }
+      else if (pal === 2) { cr = 1.00; cg = 0.46; cb = 0.78; }
+      else if (pal === 3) { cr = 0.36; cg = 0.84; cb = 1.00; }
+      else { cr = 0.86; cg = 0.56; cb = 1.00; }
+      for (let k = 0; k < perRay; k++) {
+        const lag = k / perRay;
+        pushP(dx, dy, dz, cr, cg, cb, 0.056 + (1.0 - lag) * 0.068, 8.0, (fw + lag * 0.95) / 4.0);
+      }
+    }
+  }
+
+  // Layer 10 (Kind 9): 15,000 Burnished Amber-Bronze Sculpted Trunk & Blazing Liquid-Gold Veins + 5 Bold Roots!
+  const trunkH = 2.08;
+  for (let i = 0; i < 15000; i++) {
+    const v = (i < 4200) ? Math.pow(rng(), 1.80) * 0.38 : Math.pow(rng(), 0.90);
+    const y = floorY + v * trunkH;
+    const th = rng() * Math.PI * 2;
+    const rootFlare = 0.78 * Math.pow(1.0 - v, 2.25) * (0.76 + 0.40 * Math.cos(th * 5.0 + v * 1.8));
+    const barkFlute = 0.92 + 0.09 * Math.cos(th * 11.0 + v * 6.0);
+    const coreTaper = 1.0 - v * 0.52;
+    const outerR = (0.42 * coreTaper + rootFlare) * barkFlute;
+    const radialFill = rng() < 0.86 ? (0.74 + 0.26 * rng()) : rng() * 0.74;
+    const rad = outerR * radialFill;
+    const x = Math.cos(th) * rad, z = Math.sin(th) * rad;
+
+    const veinCheck = Math.abs(Math.sin((th + v * 2.5) * 1.5));
+    let r, g, b;
+    if (veinCheck < 0.19 && radialFill > 0.80) {
+      // Blazing liquid-gold energy veins climbing up the burnished trunk!
+      r = 1.00; g = 0.94; b = 0.58;
+    } else if (rng() < 0.68) {
+      // Rich burnished bronze-amber bark for strong architectural 3D contrast against blue-gold base!
+      r = 0.90; g = 0.45 + rng() * 0.14; b = 0.08 + rng() * 0.06;
+    } else {
+      // Antique molten gold highlight grain
+      r = 1.00; g = 0.68 + rng() * 0.14; b = 0.16;
+    }
+    pushP(x, y, z, r, g, b, (veinCheck < 0.19 ? 0.028 : 0.023) + rng() * 0.032, 9.0, v);
+  }
+
+  // Layer 11 (Kind 10): 17,600 ULTRA-DENSE Cascading Falling Starlight ("圣诞树往下落星辉")!
+  const dropStreams = 2200;
+  for (let sIdx = 0; sIdx < dropStreams; sIdx++) {
+    const fromCrown = sIdx < 220;
+    const u = fromCrown ? (0.94 + rng() * 0.06) : (0.04 + Math.pow(rng(), 0.76) * 0.92);
+    const tierPhase = (u * tiers) % 1.0;
+    const boughWave = 0.78 + 0.28 * Math.pow(1.0 - tierPhase, 0.74);
+    const th = rng() * Math.PI * 2;
+    const outerR = fromCrown ? (0.18 + rng() * 0.48) : (treeProfileR(u) * (0.94 + rng() * 0.16));
+    const sx = Math.cos(th) * outerR;
+    const sz = Math.sin(th) * outerR;
+    const sy = fromCrown ? (topY - 0.04) : (baseY + u * treeH - 0.04);
+
+    const isPearl = rng() < 0.42;
+    const cr = 1.0, cg = isPearl ? 0.97 : (0.80 + rng() * 0.14), cb = isPearl ? 0.90 : (0.26 + rng() * 0.14);
+    const streamPhase = rng();
+    const baseSz = 0.026 + rng() * 0.036;
+    for (let seg = 0; seg < 8; seg++) {
+      positions.push(sx, sy, sz);
+      colors.push(cr, cg, cb);
+      metas.push(baseSz, streamPhase, 10.0, (seg + clamp(u, 0.01, 0.98) * 0.98) / 8.0);
+    }
+  }
+
+  // Layer 12 (Kind 11 — Plan A): 12,000 Silky Volumetric Inner Stardust Core Nebula Puffs!
+  // Creates a warm, velvety, glowing interior body inside the cone so zero hollow wireframe feel remains!
+  for (let i = 0; i < 12000; i++) {
+    const u = Math.pow(rng(), 1.38) * 0.88 + 0.02;
+    const rad = treeProfileR(u) * (0.06 + 0.56 * Math.sqrt(rng()));
+    const th = rng() * Math.PI * 2;
+    const px = Math.cos(th) * rad;
+    const pz = Math.sin(th) * rad;
+    const py = baseY + u * treeH + (rng() - 0.5) * 0.24;
+    const cp = rng();
+    let cr, cg, cb;
+    if (cp < 0.48) { cr = 1.00; cg = 0.74; cb = 0.26; }       // Warm Champagne Gold Volumetric Glow
+    else if (cp < 0.74) { cr = 1.00; cg = 0.46; cb = 0.80; }  // Soft Sakura Rose-Blush Core Mist
+    else if (cp < 0.92) { cr = 0.22; cg = 0.68; cb = 1.00; }  // Ethereal Sapphire Blue Core Mist
+    else { cr = 0.86; cg = 0.64; cb = 1.00; }                 // Soft Amethyst Mist
+    pushP(px, py, pz, cr, cg, cb, 0.24 + rng() * 0.26, 11.0, clamp(u, 0.01, 0.96));
+  }
+
+  // Layer 13 (Kind 12 — Plan B): 24,000 Breathing Celestial Heart-Core Energy Helix (Gold + Electric Ice-Blue)!
+  // 2 braided glowing stardust streams spiraling gracefully up the central tree axis from base swirl to crown star!
+  for (let strand = 0; strand < 2; strand++) {
+    const isBlue = (strand === 1);
+    const nPts = 12000;
+    for (let i = 0; i < nPts; i++) {
+      const u = i / nPts;
+      const y = (floorY + 0.85) + u * (topY - floorY - 0.95);
+      const turns = 4.2;
+      const th = u * turns * Math.PI * 2 + strand * Math.PI;
+      // Graceful organic helix radius tapering gently toward the crown star
+      const coreR = (0.34 * Math.pow(1.0 - u * 0.72, 0.85) + 0.04) * (0.72 + 0.56 * rng());
+      const scatter = Math.pow(rng(), 1.8) * 0.14 * (rng() < 0.5 ? -1 : 1);
+      const rad = Math.max(0.02, coreR + scatter);
+      const px = Math.cos(th) * rad;
+      const pz = Math.sin(th) * rad;
+      const py = y + (rng() - 0.5) * 0.08;
+      let cr, cg, cb;
+      if (isBlue) {
+        // Electric Ice-Blue & Royal Sapphire Heart Stream (echoing base swirl & middle ice-blue crown ring!)
+        const bPick = rng();
+        if (bPick < 0.55) { cr = 0.18; cg = 0.78; cb = 1.00; }
+        else if (bPick < 0.85) { cr = 0.08; cg = 0.52; cb = 1.00; }
+        else { cr = 0.76; cg = 0.94; cb = 1.00; }
+      } else {
+        // Molten Champagne Gold & Sakura-Blush Heart Stream!
+        const gPick = rng();
+        if (gPick < 0.62) { cr = 1.00; cg = 0.80; cb = 0.26; }
+        else if (gPick < 0.84) { cr = 1.00; cg = 0.48; cb = 0.82; }
+        else { cr = 1.00; cg = 0.97; cb = 0.90; }
+      }
+      pushP(px, py, pz, cr, cg, cb, 0.020 + rng() * 0.034, 12.0, clamp(u, 0.01, 0.99));
+    }
+  }
+
+  const count = positions.length / 3;
+  await initStep(0.70, '编织 ' + count + ' 粒星尘');
+  const pVAO = gl.createVertexArray();
+  gl.bindVertexArray(pVAO);
+  function bindAttr(loc, data, size) {
+    const b = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+  }
+  // 直接点精灵路径（iOS / 内置 WebView）：不建索引缓冲，改为压缩出 40% 粒子子集直接 drawArrays
+  // 既避开 WebKit 索引点精灵的兼容问题，又把手机端顶点数与显存降到原来的约四成
+  const particleLayers = [null];
+  let directPointCount = 0;
+  if (USE_DIRECT_POINTS && !CAPTURE) {
+    const LIM = 0.40;
+    const keep = new Uint8Array(count);
+    let n = 0;
+    for (let i = 0; i < count; i++) {
+      const kind = metas[i * 4 + 2];
+      const feature = kind === 2 || kind === 4 || kind === 5;
+      const hash = Math.imul((i ^ (i >>> 16)) + 1, 0x45d9f3b) >>> 0;
+      const rank = ((hash ^ (hash >>> 16)) >>> 0) / 4294967296;
+      if (feature || rank < LIM) { keep[i] = 1; n++; }
+    }
+    const p2 = new Float32Array(n * 3), c2 = new Float32Array(n * 3), m2 = new Float32Array(n * 4), h2 = new Float32Array(n * 3);
+    let k = 0;
+    for (let i = 0; i < count; i++) {
+      if (!keep[i]) continue;
+      const i3 = i * 3, i4 = i * 4, k3 = k * 3, k4 = k * 4;
+      p2[k3] = positions[i3]; p2[k3 + 1] = positions[i3 + 1]; p2[k3 + 2] = positions[i3 + 2];
+      c2[k3] = colors[i3]; c2[k3 + 1] = colors[i3 + 1]; c2[k3 + 2] = colors[i3 + 2];
+      m2[k4] = metas[i4]; m2[k4 + 1] = metas[i4 + 1]; m2[k4 + 2] = metas[i4 + 2]; m2[k4 + 3] = metas[i4 + 3];
+      h2[k3] = heartPositions[i3]; h2[k3 + 1] = heartPositions[i3 + 1]; h2[k3 + 2] = heartPositions[i3 + 2];
+      k++;
+    }
+    directPointCount = n;
+    bindAttr(0, p2, 3);
+    bindAttr(1, c2, 3);
+    bindAttr(2, m2, 4);
+    bindAttr(3, h2, 3);
+    positions.length = 0; colors.length = 0; metas.length = 0; heartPositions.length = 0;
+  } else {
+    bindAttr(0, positions, 3); positions.length = 0;
+    bindAttr(1, colors, 3); colors.length = 0;
+    bindAttr(2, metas, 4);
+    bindAttr(3, heartPositions, 3); heartPositions.length = 0;
+    if (!CAPTURE) {
+      // Stable, nested samples keep the branch, ribbon and background distributions intact.
+      const limits = [0.62, 0.40, 0.25];
+      const reduced = limits.map(() => new Uint32Array(count));
+      const lengths = [0, 0, 0];
+      for (let i = 0; i < count; i++) {
+        const kind = metas[i * 4 + 2];
+        const feature = kind === 2 || kind === 4 || kind === 5;
+        const hash = Math.imul((i ^ (i >>> 16)) + 1, 0x45d9f3b) >>> 0;
+        const rank = ((hash ^ (hash >>> 16)) >>> 0) / 4294967296;
+        for (let level = 0; level < limits.length; level++) {
+          if (feature || rank < limits[level]) reduced[level][lengths[level]++] = i;
+        }
+      }
+      for (let level = 0; level < limits.length; level++) {
+        const buffer = gl.createBuffer();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, reduced[level].subarray(0, lengths[level]), gl.STATIC_DRAW);
+        particleLayers.push({ buffer, count: lengths[level] });
+      }
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+    }
+    metas.length = 0;
+  }
+  await initStep(0.86, '上传显存');
+  // 顶点/颜色/元数据已经进显存，CPU 侧大数组已逐步释放，减少移动端内存峰值
+
+  function perspective(fov, aspect, near, far) {
+    const f = 1.0 / Math.tan(fov / 2), nf = 1 / (near - far);
+    return new Float32Array([
+      f / aspect, 0, 0, 0,
+      0, f, 0, 0,
+      0, 0, (far + near) * nf, -1,
+      0, 0, 2 * far * near * nf, 0
+    ]);
+  }
+  function lookAt(eye, center, up) {
+    let zx = eye[0]-center[0], zy = eye[1]-center[1], zz = eye[2]-center[2];
+    let l = Math.hypot(zx, zy, zz); zx/=l; zy/=l; zz/=l;
+    let xx = up[1]*zz - up[2]*zy, xy = up[2]*zx - up[0]*zz, xz = up[0]*zy - up[1]*zx;
+    l = Math.hypot(xx, xy, xz); xx/=l; xy/=l; xz/=l;
+    let yx = zy*xz - zz*xy, yy = zz*xx - zx*xz, yz = zx*xy - zy*xx;
+    return new Float32Array([
+      xx, yx, zx, 0,
+      xy, yy, zy, 0,
+      xz, yz, zz, 0,
+      -(xx*eye[0]+xy*eye[1]+xz*eye[2]),
+      -(yx*eye[0]+yy*eye[1]+yz*eye[2]),
+      -(zx*eye[0]+zy*eye[1]+zz*eye[2]),
+      1
+    ]);
+  }
+  function mulMat(a, b) {
+    const o = new Float32Array(16);
+    for (let c = 0; c < 4; c++)
+      for (let r = 0; r < 4; r++)
+        o[c*4+r] = a[r]*b[c*4] + a[4+r]*b[c*4+1] + a[8+r]*b[c*4+2] + a[12+r]*b[c*4+3];
+    return o;
+  }
+
+  // =========================================================================
+  // CINEMA CAMERA CHOREOGRAPHY:
+  //   0.0-1.0s: Crisp obsidian gilded star-ring convergence push-in
+  //   1.0-2.5s: Impact recoil -> swoop down to extreme low-angle above undulating star-sea!
+  //   2.5-8.0s: EXTREME LOW-ANGLE 270-DEG SPIRAL CHASE (wide FOV 62->50, fast-then-slow curve!)
+  //   8.0-13.0s: Instant explosive pullback on Sakura Tears Drop -> majestic orbit showing full tree + mirror reflection!
+  //   13.0-18.0s: Damped golden-ratio finale (tree + reflection right, gold serif title left)
+  // =========================================================================
+  function getCamera(t) {
+    let angle, radius, camY, lookX = 0, lookY = 0, lookZ = 0, bank = 0, fov = 45;
+
+    if (t < T_SPIRAL) {
+      if (t < T0) {
+        // 0-1.6s: Razor-sharp wide framing showing all 3 gilded geometric star-rings spinning & converging!
+        const p = smootherstep(0.0, 1.0, t / T0);
+        angle = lerp(-0.45, 0.0, p);
+        radius = lerp(10.6, 6.4, p);
+        camY = lerp(2.15, -0.55, p);
+        lookY = lerp(0.15, -2.35, p);
+        bank = lerp(-0.04, 0.0, p);
+        fov = lerp(45, 48, p);
+      } else {
+        // 1.6-2.5s: Impact breath -> exhilarating swoop right down to extreme low-angle beside trunk & star-sea!
+        const p = smootherstep(0.0, 1.0, (t - T0) / (T_SPIRAL - T0));
+        angle = lerp(0.0, 0.35, p);
+        radius = lerp(6.4, 4.15, p);
+        camY = lerp(-0.55, -2.22, p); // Extreme low-angle right above undulating gold star-sea!
+        lookY = lerp(-2.35, -1.25, p);
+        bank = lerp(0.0, -0.055, p);
+        fov = lerp(48, 62, p);
+      }
+    } else if (t < TD) {
+      // 2.5-8.0s: EXTREME LOW-ANGLE 270-DEG (1.5*PI) SPIRAL CHASE + EXACT WAVEFRONT SYNC!
+      const p = (t - T_SPIRAL) / (TD - T_SPIRAL);
+      const pFastSlow = 1.0 - Math.pow(1.0 - p, 1.85);
+      // Exact 270-degree (4.712389 rad) tight hero spiral!
+      angle = 0.35 + pFastSlow * (Math.PI * 1.5);
+      // Stay close to the crystallizing crystal pine boughs & ribbons!
+      radius = lerp(4.15, 4.95, Math.sin(p * Math.PI)) * (1.0 - p * 0.16);
+      // Track right at the blooming crystal leaf wavefront (waveY) while camera stays dramatically BELOW looking UP!
+      const waveY = baseY + pFastSlow * treeH;
+      lookY = lerp(-1.25, waveY - 0.15, smoothstep(0.0, 0.18, p));
+      camY = lerp(-2.22, Math.min(2.05, waveY - 1.38), smoothstep(0.0, 0.92, pFastSlow));
+      bank = -0.072 * Math.sin(p * Math.PI);
+      fov = lerp(62, 50, pFastSlow);
+    } else if (t < TC) {
+      // 8.0-13.0s: INSTANT EXPLOSIVE PULLBACK ON DROP @ 8.0s + MAJESTIC FULL-REFLECTION ORBIT!
+      const p = (t - TD) / (TC - TD);
+      const pull = 1.0 - Math.exp(-(t - TD) * 2.8);
+      const pe = smootherstep(0.0, 1.0, p);
+      // Continues smoothly from angle = 0.35 + 4.712 = 5.062 -> 6.283 + 0.12!
+      angle = 5.062389 + p * 1.32 + 0.12 * Math.sin(p * Math.PI);
+      radius = lerp(3.55, 11.4, pull) - 0.45 * Math.sin(p * Math.PI);
+      camY = lerp(2.15, 0.35, pe) + 0.45 * Math.sin(p * Math.PI);
+      // Frame slightly lower so BOTH towering tree AND shimmering mirror reflection shine in full glory!
+      lookY = lerp(3.30, -0.08, 1.0 - Math.exp(-(t - TD) * 2.2));
+      bank = 0.036 * Math.sin(p * Math.PI);
+      fov = lerp(50, 47, pe) + Math.exp(-(t - TD) * 4.5) * 6.0;
+    } else {
+      // 13.0-18.0s: Damped golden-ratio luxury finale (tree + reflection right 62%, pure obsidian left for title!)
+      // 18.6s 之后影片不停止：镜头继续缓慢环绕，半径平滑停稳，避免无限靠近树心。
+      const dt = t - TC;
+      const g = smootherstep(0.0, 1.65, dt);
+      const drift = (dt / 5.0) * 0.20;
+      angle = lerp(6.382389, 6.2831853 + 0.18, g) + drift;
+      const shrink = dt <= 5.0 ? (dt / 5.0) * 0.25 : 0.25 + 0.075 * (1.0 - Math.exp(-(dt - 5.0) / 1.5));
+      radius = lerp(11.4, 11.1, g) - shrink;
+      camY = lerp(0.35, 0.28, g) + Math.sin(dt * 0.50) * 0.06;
+      lookX = lerp(0.0, -0.16, g);
+      lookY = lerp(-0.08, 0.06, g);
+      bank = 0.0;
+      fov = lerp(47, 48, g);
+    }
+
+    // Crisp subtle impact micro-shake @ 1.0s & 8.0s
+    let shakeX = 0, shakeY = 0;
+    if (t >= T0 && t < T0 + 0.55) {
+      const d = t - T0, amp = Math.exp(-d * 9.0) * 0.16;
+      shakeX += Math.sin(d * 62.0) * amp;
+      shakeY += Math.cos(d * 74.0) * amp;
+    }
+    if (t >= TD && t < TD + 0.65) {
+      const d = t - TD, amp = Math.exp(-d * 7.8) * 0.18;
+      shakeX += Math.sin(d * 56.0) * amp;
+      shakeY += Math.cos(d * 68.0) * amp;
+    }
+
+    const eye = [
+      Math.sin(angle) * radius + lookX + shakeX,
+      Math.max(floorY + 0.30, camY + shakeY),
+      Math.cos(angle) * radius
+    ];
+    const center = [lookX, lookY, lookZ];
+    const up = [Math.sin(bank), Math.cos(bank), 0];
+    return { eye, center, up, fov, lookX };
+  }
+
+  function runBlur(srcTex, dstA, dstB, w, h, passes, thresh, scaleX, scaleY) {
+    gl.useProgram(blurProg);
+    gl.bindVertexArray(quadVAO);
+    gl.disable(gl.BLEND);
+    gl.viewport(0, 0, w, h);
+    let cur = srcTex;
+    for (let i = 0; i < passes; i++) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dstA.fb);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, cur);
+      gl.uniform1i(U(blurProg, 'uTex'), 0);
+      gl.uniform1f(U(blurProg, 'uThresh'), i === 0 ? thresh : 0.0);
+      gl.uniform2f(U(blurProg, 'uDir'), scaleX / w, 0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dstB.fb);
+      gl.bindTexture(gl.TEXTURE_2D, dstA.tex);
+      gl.uniform1f(U(blurProg, 'uThresh'), 0.0);
+      gl.uniform2f(U(blurProg, 'uDir'), 0, scaleY / h);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      cur = dstB.tex;
+    }
+  }
+
+  const FLARE_BASE = SMALL && !CAPTURE ? [1.4, 2.8, 5.2] : [1.1, 1.9, 3.1, 4.8, 7.2];
+  function flareSteps() {
+    if (qualityStep >= 2) return [1.9];
+    if (qualityStep === 1) return [1.3, 2.9];
+    return FLARE_BASE;
+  }
+
+  function runAnamorphicFlare(srcTex) {
+    gl.useProgram(blurProg);
+    gl.bindVertexArray(quadVAO);
+    gl.disable(gl.BLEND);
+    gl.viewport(0, 0, flareA.w, flareA.h);
+    let cur = srcTex;
+    const steps = flareSteps();
+    for (let i = 0; i < steps.length; i++) {
+      const dst = (i % 2 === 0) ? flareA : flareB;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, cur);
+      gl.uniform1i(U(blurProg, 'uTex'), 0);
+      gl.uniform1f(U(blurProg, 'uThresh'), i === 0 ? 2.35 : 0.0);
+      gl.uniform2f(U(blurProg, 'uDir'), steps[i] / flareA.w, 0.0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      cur = dst.tex;
+    }
+    return cur;
+  }
+
+  const greeting = document.getElementById('greeting');
+  const codeEl = document.getElementById('code');
+  function updateTypography(t) {
+    const opacity = smoothstep(TC + 0.4, TC + 1.6, t).toFixed(3);
+    if (greeting.style.opacity !== opacity) greeting.style.opacity = opacity;
+    updateCode(t);
+  }
+
+  // 左上角代码风文字：封面阶段显示；进入播放后隐去（避开树的生长/旋转/超新星）；
+  // 终章相机拉远、树居中后，与手写祝福同步淡入。
+  function updateCode(t) {
+    if (!codeEl) return;
+    if (!booted) { codeEl.classList.remove('hidden'); return; }
+    if (t >= TC + 0.35) codeEl.classList.remove('hidden');
+    else if (t > 0.05) codeEl.classList.add('hidden');
+  }
+
+  // 竖屏 / 窄屏：相机沿视线整体后撤 + 收敛横向偏移，使横向构图与 16:9 参考画幅一致，
+  // 保证整棵树与爱心在手机上完整入画（旧上限 2.3 倍在 9:19.5 竖屏仍会裁掉两侧）；16:9 及更宽时原样返回
+  function fitCamera(cam, aspect) {
+    const REF = 16 / 9;
+    if (aspect >= REF - 1e-3) return cam;
+    const f = Math.min(5.2, REF / aspect);
+    const kx = Math.min(1, Math.max(0.24, aspect / REF));
+    const cx = cam.lookX * kx;
+    const dx = cam.eye[0] - cam.lookX;
+    const dy = cam.eye[1] - cam.center[1];
+    const dz = cam.eye[2] - cam.center[2];
+    return {
+      eye: [cx + dx * f, Math.max(floorY + 0.30, cam.center[1] + dy * f), cam.center[2] + dz * f],
+      center: [cx, cam.center[1], cam.center[2]],
+      up: cam.up, fov: cam.fov, lookX: cx
+    };
+  }
+
+  let lastT = 0;
+
+  /* ---------------- 粒子可见性看门狗：若设备画不出点精灵，自动切轻量 2D 圣诞树 ---------------- */
+  const renderHealth = { checks: 0, passed: false, nextAt: 5.0, shares: [] };
+  function sampleBrightShare() {
+    const rx = Math.floor(W * 0.12), rw = Math.max(1, Math.floor(W * 0.76));
+    const ry = Math.floor(H * 0.08), rh = Math.max(1, Math.floor(H * 0.84));
+    const buf = new Uint8Array(rw * rh * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.readPixels(rx, ry, rw, rh, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    const stepX = Math.max(1, rw >> 6), stepY = Math.max(1, rh >> 7);
+    let bright = 0, sampled = 0;
+    for (let y = 0; y < rh; y += stepY) {
+      for (let x = 0; x < rw; x += stepX) {
+        const i = (y * rw + x) * 4;
+        sampled++;
+        if (buf[i] + buf[i + 1] + buf[i + 2] > 520) bright++;
+      }
+    }
+    return bright / Math.max(1, sampled);
+  }
+  function checkParticleVisibility(t) {
+    if (renderHealth.passed || CAPTURE || FROZEN || document.hidden || fallbackShown) return;
+    if (t < 5.0 || t > TD + 1.2 || t < renderHealth.nextAt) return;
+    renderHealth.nextAt = t + 1.2;
+    renderHealth.checks++;
+    let share = 0;
+    try { share = sampleBrightShare(); } catch { share = 0; }
+    renderHealth.shares.push(+share.toFixed(4));
+    if (share >= 0.008) { renderHealth.passed = true; return; }
+    if (renderHealth.checks >= 3 || t >= TD) {
+      showFallback('当前设备未能正常显示 3D 粒子，已切换为轻量版圣诞树');
+    }
+  }
+
+  window.render = function(t) {
+    lastT = t;
+    const cam = fitCamera(getCamera(t), W / H);
+    const view = lookAt(cam.eye, cam.center, cam.up);
+    const vp = mulMat(perspective(cam.fov * Math.PI / 180, W / H, 0.1, 140), view);
+
+    // 节拍脉冲沿用上游原版 117.2 BPM 的视觉节奏（0.512s/拍，8.6s 前为 0.5504s），并不对应当前配乐的拍点：
+    // 当前配乐为 Octy-10/xmas 的八音盒《Jingle Bells》（MIT，公有领域曲目），经 MUSIC_RATE=18/18.6
+    // 放慢后约 146.9 BPM；树顶爆发 8.6s 对齐配乐主旋律回归（winter-music.wav 8.3226s 处）。
+    const beatFrac = t < TD ? (t / 0.5504) % 1.0 : ((t - TD) / 0.512) % 1.0;
+    const beatRaw = Math.exp(-beatFrac * 5.2);
+    const beatWeight = t < T0 ? 0.25 : (t < 6.8 ? 0.58 : (t < TD - 0.02 ? 0.12 : (t < 17.1 ? 1.0 : 0.42)));
+    const beatPulse = beatRaw * beatWeight;
+
+    // 只和时间有关、与顶点无关的量，全部在 JS 里算一次再传进去
+    const pWeave = clamp((t - T_SPIRAL) / 5.42, 0, 1);
+    const weaveU = 1 - Math.pow(1 - pWeave, 1.85);
+    let waveU = 0, waveAmp = 0;
+    if (t >= TD) {
+      const barLocal = mod2(t - TD, 2.048);
+      waveU = barLocal * 0.85;
+      waveAmp = 1 - smoothstep(1.25, 1.9, barLocal);
+    }
+
+    const energy = smoothstep(T0 - 0.10, T_SPIRAL, t) * 0.45 + smoothstep(T_SPIRAL, TD, t) * 0.55;
+    let flash = 0.0;
+    if (t >= T0 && t < T0 + 0.9) flash += Math.exp(-(t - T0) * 6.5) * 0.58;
+    if (t >= TD && t < TD + 1.2) flash += Math.exp(-(t - TD) * 5.2) * 0.68;
+
+    // 1. Render full scene into 1.5x SUPERSAMPLED HDR FBO (2880x1620)!
+    gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFBO.fb);
+    gl.viewport(0, 0, SW, SH);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+
+    // Pure deep obsidian velvet sky
+    gl.useProgram(bgProg);
+    gl.bindVertexArray(quadVAO);
+    gl.uniform1f(U(bgProg, 'uTime'), t);
+    gl.uniform2f(U(bgProg, 'uCenterUV'), 0.5 - cam.lookX * 0.080, 0.46);
+    gl.uniform1f(U(bgProg, 'uEnergy'), energy);
+    gl.uniform1f(U(bgProg, 'uFlash'), flash);
+    // 起点光核：把世界坐标 (0, 0.55, 0) 投到屏幕 uv，0-0.6s 逐渐熄灭
+    {
+      const sx = 0, sy = 0.55, szw = 0;
+      const cw = vp[3] * sx + vp[7] * sy + vp[11] * szw + vp[15];
+      const cxp = (vp[0] * sx + vp[4] * sy + vp[8] * szw + vp[12]) / cw;
+      const cyp = (vp[1] * sx + vp[5] * sy + vp[9] * szw + vp[13]) / cw;
+      const seedAmp = Math.max(0, 1 - smoothstep(0.30, 1.50, t)) * (0.90 + 0.10 * Math.sin(t * 18.0));
+      gl.uniform2f(U(bgProg, 'uSeedUV'), cxp * 0.5 + 0.5, cyp * 0.5 + 0.5);
+      gl.uniform1f(U(bgProg, 'uAspect'), SW / SH);
+      gl.uniform1f(U(bgProg, 'uSeedAmp'), (t < 1.55 && cw > 0.01) ? seedAmp : 0.0);
+    }
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    // Additive translucent spun-gold crystal optics!
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+
+    // 两趟（倒影 / 主体）共用同一套 uniform，抽出来只为少写一遍
+    function drawParticles(reflect, level) {
+      gl.useProgram(partProg);
+      gl.bindVertexArray(pVAO);
+      gl.uniformMatrix4fv(U(partProg, 'uVP'), false, vp);
+      gl.uniform3f(U(partProg, 'uCrownRight'), view[0], view[4], view[8]);
+      gl.uniform3f(U(partProg, 'uCrownUp'), view[1], view[5], view[9]);
+      gl.uniform1f(U(partProg, 'uParticleScale'), [1.0, 1.09, 1.18, 1.27][level]);
+      gl.uniform1f(U(partProg, 'uTime'), t);
+      gl.uniform1f(U(partProg, 'uHeight'), SH);
+      gl.uniform1f(U(partProg, 'uBeatPulse'), beatPulse);
+      gl.uniform1f(U(partProg, 'uWeaveU'), weaveU);
+      gl.uniform1f(U(partProg, 'uWaveU'), waveU);
+      gl.uniform1f(U(partProg, 'uWaveAmp'), waveAmp);
+      gl.uniform1f(U(partProg, 'uCull'), CULL);
+      gl.uniform1f(U(partProg, 'uT0'), T0);
+      gl.uniform1f(U(partProg, 'uTD'), TD);
+      gl.uniform1f(U(partProg, 'uTW'), T_SPIRAL);
+      gl.uniform1f(U(partProg, 'uMorph'), heartProgress);
+      gl.uniform1f(U(partProg, 'uReflect'), reflect);
+      const layer = (!USE_DIRECT_POINTS && !CAPTURE) ? particleLayers[level] : null;
+      if (layer) {
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, layer.buffer);
+        gl.drawElements(gl.POINTS, layer.count, gl.UNSIGNED_INT, 0);
+      } else {
+        gl.drawArrays(gl.POINTS, 0, directPointCount || count);
+      }
+    }
+
+    // 1A. LIVE MIRROR REFLECTION PASS (below y = floorY): Sculpted Crystal Boughs + Trunk + Ribbons + Star!
+    if (t >= T0 && qualityStep < 2) drawParticles(-1.0, qualityStep === 0 ? 0 : 3);
+
+    // 1B. MAIN 3D PARTICLES (~385,000 Pinpoint Crystal Boughs, V-Needles, Ribbons, Trunk, Star-Sea, Fireworks!)
+    drawParticles(1.0, qualityStep);
+
+    // 2. Two-tier thresholded HDR bloom (crisp bright-pass threshold preserves every colorful crystal micro-spark!)
+    runBlur(sceneFBO.tex, bloomA, bloomB, bloomA.w, bloomA.h, qualityStep ? 1 : 2, 0.72, 1.7, 1.7);
+    runBlur(bloomB.tex, bloomC, bloomD, bloomC.w, bloomC.h, qualityStep >= 2 ? 1 : qualityStep ? 2 : 3, 0.0, 1.9, 1.9);
+    const flareTex = runAnamorphicFlare(sceneFBO.tex);
+
+    // 3. Final 1.5x Supersampled Downsample + ACES Tonemap + Anti-Banding Dithering -> 1920x1080 Screen!
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, W, H);
+    gl.disable(gl.BLEND);
+    gl.useProgram(compProg);
+    gl.bindVertexArray(quadVAO);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sceneFBO.tex);
+    gl.uniform1i(U(compProg, 'uScene'), 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, bloomB.tex);
+    gl.uniform1i(U(compProg, 'uBloom1'), 1);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, bloomD.tex);
+    gl.uniform1i(U(compProg, 'uBloom2'), 2);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, flareTex);
+    gl.uniform1i(U(compProg, 'uFlare'), 3);
+    gl.uniform2f(U(compProg, 'uInvScene'), 1.0 / SW, 1.0 / SH);
+    gl.uniform1f(U(compProg, 'uSS'), SS);
+    gl.uniform1f(U(compProg, 'uTime'), t);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    updateTypography(t);
+    // 母带模式才等 GPU 落地；播放时 glFinish 会打断 CPU/GPU 流水，直接造成掉帧
+    if (CAPTURE) gl.finish();
+  };
+
+  /* ======================================================================
+     播放模式：母带渲染（?capture=1）不启动，保持 window.render(t) 逐帧契约
+     ====================================================================== */
+  let CULL = qualityStep >= 3 ? 1 : 0;
+  // 片头放慢到 1.6s 后，整支片从 18.0s 顺延 0.6s 到 18.6s：
+  // 俯冲保持原版 1.5s、结晶生长保持 5.5s、超新星与终章按原速后移，没有任何一段被压缩。
+  const T_SPIRAL = T0 + 1.5;   // 3.1s 俯冲结束 / 螺旋开始
+  const TD = 8.6;              // 超新星 drop / 树顶爆发（配乐主旋律回归 8.3226s × 18.6/18 落在这里）
+  const TC = 13.6;             // 终章开始
+  const PLAY_SECONDS = 18.6;
+  const MUSIC_RATE = 18 / PLAY_SECONDS;
+  const stageEl = document.getElementById('stage');
+  const bootEl = document.getElementById('boot');
+  const hintEl = document.getElementById('hint');
+  const audioEl = document.getElementById('bgm');
+  const gBar = document.getElementById('gBar');
+  const gStat = document.getElementById('gStat');
+
+  /* ---------------- 树 <-> 爱心：单一动画状态（无定时器）；手势仅在用户开启后接管 ---------------- */
+  const morphBtn = document.getElementById('morph-toggle');
+  const morphStateEl = document.getElementById('morphState');
+  const gestureBtn = document.getElementById('gesture-toggle');
+  const gestureStateEl = document.getElementById('gestureState');
+  const gestureNoteEl = document.getElementById('gesture-note');
+  const skeletonPanel = document.getElementById('hand-skeleton');
+  const skeletonCanvas = document.getElementById('skeleton-canvas');
+  const skeletonStatus = document.getElementById('skeleton-status');
+  const HEART_START = 15.2;     // 终章镜头拉远、烟花落尽后，从完整树形开始
+  const HEART_TO = 2.6;         // 树 -> 爱心
+  const HEART_HOLD = 5.0;       // 爱心停留
+  const HEART_BACK = 2.6;       // 爱心 -> 树
+  const HEART_TREE_HOLD = 4.6;  // 树形停留
+  let heartProgress = 0;        // 0 = 原树形，1 = 立体爱心
+  const heartAnim = {
+    enabled: true,              // 用户对“自动切换树与爱心”的偏好（初始默认开）
+    state: 'waiting',           // waiting | toHeart | heartHold | toTree | treeHold | returning | parked | gestureToHeart | gestureHeart | gestureToTree | gestureIdle
+    progress: 0,
+    hold: 0,
+  };
+  const gestureAnim = {
+    enabled: false,             // 是否请求开启/已开启（失败回退为 false；取得有效首帧与识别器就绪前只算连接中）
+    active: false,              // 手势接管中（取得真实有效首帧 ready 后才为 true；此时暂停自动循环）
+    ready: false,               // 浏览器识别器与有效画面已就绪
+    phase: 'off',               // off | starting | active | error
+    workerPhase: 'idle',        // idle | arming | holding | grace（来自本地规则状态机）
+    engaged: false,             // 状态机发布的保持信号（含 0.28s 松手缓冲）
+    rule: 'single-finger-heart',
+    hands: 0,
+    holdMs: 500,
+    graceMs: 280,
+    camera: null,               // 仅记录本地处理元数据（无图像）
+    skeletonHint: '',
+    error: '',
+    errorCode: '',
+    startDetail: '',            // permission | model | frame
+    stats: null,                // 本地处理帧数等元数据（无图像）
+    manualOff: false,           // 用户手动关闭后，本次页面访问不再自动开启
+    autoTried: false,           // 默认开启每次页面访问只尝试一次
+    startToken: 0,
+  };
+  let gestureSession = null;
+
+  function syncMorphUI() {
+    if (!morphBtn) return;
+    morphBtn.setAttribute('aria-checked', String(heartAnim.enabled));
+    if (morphStateEl) morphStateEl.textContent = heartAnim.enabled ? '开' : '关';
+  }
+
+  function syncGestureUI() {
+    const G = gestureAnim;
+    if (gestureBtn) {
+      gestureBtn.setAttribute('aria-checked', String(G.enabled));
+      gestureBtn.setAttribute('aria-busy', String(G.phase === 'starting'));
+      gestureBtn.dataset.busy = String(G.phase === 'starting');
+    }
+    if (gestureStateEl) gestureStateEl.textContent = G.phase === 'starting' ? '连接中' : (G.enabled ? '开' : '关');
+    if (!gestureNoteEl) return;
+    let note = '';
+    let tone = '';
+    if (G.phase === 'starting') {
+      const detail = G.startDetail === 'permission' ? '正在等待浏览器确认摄像头权限…'
+        : G.startDetail === 'model' ? '正在准备手势识别组件…'
+        : G.startDetail === 'frame' ? '正在等待有效画面…'
+        : G.startDetail === 'replay' ? '正在读取合成测试回放…'
+        : '正在连接摄像头…';
+      note = detail + (heartAnim.enabled ? ' · 自动切换保持运行' : ' · 自动关闭');
+    } else if (G.phase === 'active') {
+      tone = 'active';
+      note = G.camera?.source === 'synthetic' ? '合成回放' : '摄像头已连接';
+      note += heartAnim.enabled ? ' · 自动已暂停' : ' · 自动已关';
+    } else if (G.phase === 'error') {
+      tone = 'error';
+      note = G.error + (heartAnim.enabled ? ' · 已恢复自动切换' : ' · 自动关闭，保持树形');
+    }
+    if (note) {
+      if (gestureNoteEl.textContent !== note) gestureNoteEl.textContent = note;
+      gestureNoteEl.dataset.tone = tone;
+      gestureNoteEl.hidden = false;
+    } else {
+      gestureNoteEl.textContent = '';
+      gestureNoteEl.dataset.tone = '';
+      gestureNoteEl.hidden = true;
+    }
+    updateSkeletonPanel();
+  }
+
+  function updateSkeletonPanel() {
+    const G = gestureAnim;
+    const show = G.active && !document.hidden;
+    let text = '未检测到手';
+    if (show && G.hands > 0) {
+      if (G.workerPhase === 'holding') text = '已识别小爱心';
+      else if (G.workerPhase === 'arming') text = '保持动作约半秒';
+      else text = G.skeletonHint
+        ? `已追踪手，未识别小爱心。${G.skeletonHint}`
+        : '已追踪手，未识别小爱心。请交叉拇指和食指。';
+    }
+    const visible = String(show);
+    const state = show && G.hands > 0 ? G.workerPhase : 'idle';
+    if (skeletonPanel.dataset.visible !== visible) skeletonPanel.dataset.visible = visible;
+    if (skeletonPanel.dataset.state !== state) skeletonPanel.dataset.state = state;
+    if (skeletonStatus.textContent !== text) skeletonStatus.textContent = text;
+  }
+
+  function resumeAutoFromGesture(tNow) {
+    const H = heartAnim;
+    if (H.progress > 0) {
+      H.state = 'returning';
+      H.hold = 0;
+    } else if (!H.enabled) {
+      H.state = 'parked';
+      H.hold = 0;
+    } else if (tNow < HEART_START) {
+      H.state = 'waiting';
+      H.hold = 0;
+    } else {
+      H.state = 'treeHold';
+      H.hold = HEART_TREE_HOLD;
+    }
+  }
+
+  function setMorphEnabled(on) {
+    on = !!on;
+    if (heartAnim.enabled === on) return;
+    heartAnim.enabled = on;
+    // 手势接管期间：自动开关只修改“手势结束后的自动偏好”，不抢当前由手势驱动的画面。
+    // 未开启手势时：只切换开关与状态；进度由同一帧循环按 dt 连续推进，快速反复切换也不会叠加计时器。
+    if (!gestureAnim.active && !on) {
+      heartAnim.state = heartAnim.progress > 0 ? 'returning' : 'parked';
+      heartAnim.hold = 0;
+    }
+    syncMorphUI();
+    syncGestureUI();
+  }
+  if (morphBtn) {
+    syncMorphUI();
+    morphBtn.addEventListener('click', () => setMorphEnabled(!heartAnim.enabled));
+  }
+
+  function stepHeartAnim(dt, tNow) {
+    const H = heartAnim;
+    // 手势接管：沿用同一进度、同一帧循环与同一着色器 uniform；上升/回落都可中途反向，连续无跳变
+    if (gestureAnim.active) {
+      const target = gestureAnim.engaged ? 1 : 0;
+      if (target > H.progress) {
+        H.progress = Math.min(1, H.progress + dt / HEART_TO);
+        H.state = H.progress >= 1 ? 'gestureHeart' : 'gestureToHeart';
+      } else if (target < H.progress) {
+        H.progress = Math.max(0, H.progress - dt / HEART_BACK);
+        H.state = H.progress <= 0 ? 'gestureIdle' : 'gestureToTree';
+      } else {
+        H.state = H.progress >= 1 ? 'gestureHeart' : 'gestureIdle';
+      }
+      H.hold = 0;
+      return H.progress;
+    }
+    // 自然回树：关闭自动、手势转场中关闭、手势结束且自动关闭等共用这一段回落
+    if (H.state === 'returning') {
+      H.progress = Math.max(0, H.progress - dt / HEART_BACK);
+      if (H.progress <= 0) {
+        H.progress = 0;
+        if (H.enabled) {
+          if (tNow < HEART_START) { H.state = 'waiting'; H.hold = 0; }
+          else { H.state = 'treeHold'; H.hold = HEART_TREE_HOLD; }
+        } else {
+          H.state = 'parked';
+          H.hold = 0;
+        }
+      }
+      return H.progress;
+    }
+    if (!H.enabled) {
+      if (H.progress > 0) {
+        H.state = 'returning';
+        H.progress = Math.max(0, H.progress - dt / HEART_BACK);
+        if (H.progress <= 0) { H.progress = 0; H.state = 'parked'; }
+      } else {
+        H.state = 'parked';
+        H.progress = 0;
+      }
+      return H.progress;
+    }
+    // 自动循环（15.2s 起，树 -> 爱心 -> 树 ...），完全由原帧循环 dt 推进
+    if (H.state === 'waiting' || H.state === 'parked') {
+      if (tNow < HEART_START) { H.state = 'waiting'; H.progress = 0; return 0; }
+      H.state = 'toHeart';
+      H.hold = 0;
+    }
+    if (H.state === 'toHeart') {
+      H.progress = Math.min(1, H.progress + dt / HEART_TO);
+      if (H.progress >= 1) { H.state = 'heartHold'; H.hold = HEART_HOLD; }
+    } else if (H.state === 'heartHold') {
+      H.hold -= dt;
+      if (H.hold <= 0) { H.state = 'toTree'; H.hold = 0; }
+    } else if (H.state === 'toTree') {
+      H.progress = Math.max(0, H.progress - dt / HEART_BACK);
+      if (H.progress <= 0) {
+        H.progress = 0;
+        if (tNow < HEART_START) { H.state = 'waiting'; H.hold = 0; }
+        else { H.state = 'treeHold'; H.hold = HEART_TREE_HOLD; }
+      }
+    } else if (H.state === 'treeHold') {
+      H.hold -= dt;
+      if (H.hold <= 0) {
+        H.hold = 0;
+        if (tNow < HEART_START) H.state = 'waiting';
+        else H.state = 'toHeart';
+      }
+    }
+    return H.progress;
+  }
+  window.__heart = heartAnim;
+
+  /* ---------------- 手势接管：纯浏览器本地识别（getUserMedia + OpenCV.js + MediaPipe） ---------------- */
+  function stopGestureSession() {
+    const session = gestureSession;
+    gestureSession = null;
+    if (session) {
+      try { session.stop(); } catch { /* 已停止 */ }
+    }
+  }
+  function enableGesture() {
+    const G = gestureAnim;
+    if (CAPTURE || FROZEN || G.enabled) return;
+    if (!window.BrowserGesture) {
+      failGesture('手势识别本地脚本未加载，请刷新页面后重试');
+      return;
+    }
+    const token = ++G.startToken;
+    G.enabled = true;           // 已请求开启；但 active 要等有效首帧与识别器就绪后才置 true
+    G.active = false;           // 权限/准备期间不抢自动循环，也不假报已接管
+    G.ready = false;
+    G.phase = 'starting';
+    G.startDetail = 'permission';
+    G.error = '';
+    G.errorCode = '';
+    G.engaged = false;
+    G.workerPhase = 'idle';
+    G.hands = 0;
+    G.camera = null;
+    G.stats = null;
+    G.skeletonHint = '';
+    stopGestureSession();
+    syncGestureUI();
+    const replay = LOOPBACK_PREVIEW ? QS.get('gestureReplay') : null;
+    const session = window.BrowserGesture.createSession({
+      replay,
+      skeletonCanvas,
+      onProgress(detail) {
+        if (token !== G.startToken || !G.enabled || gestureSession !== session) return;
+        G.startDetail = detail;
+        syncGestureUI();
+      },
+      onReady(info) {
+        if (token !== G.startToken || !G.enabled || gestureSession !== session) return;
+        G.phase = 'active';
+        G.active = true;
+        G.ready = true;
+        G.startDetail = '';
+        if (info.rule) G.rule = String(info.rule);
+        if (Number.isFinite(info.holdMs)) G.holdMs = info.holdMs;
+        if (Number.isFinite(info.graceMs)) G.graceMs = info.graceMs;
+        G.camera = info.camera || { source: info.source || 'camera' };
+        syncGestureUI();
+      },
+      onState(msg) {
+        if (token !== G.startToken || !G.enabled || gestureSession !== session) return;
+        G.engaged = !!msg.engaged;
+        G.workerPhase = String(msg.phase || 'idle');
+        G.hands = Number(msg.hands) || 0;
+        if (msg.rule) G.rule = String(msg.rule);
+        G.skeletonHint = G.hands > 0 ? window.BrowserGesture.hintForReason(msg.reason) : '';
+        syncGestureUI();
+      },
+      onStats(stats) {
+        if (token !== G.startToken || !G.enabled || gestureSession !== session) return;
+        G.stats = stats;
+      },
+      onError(code, message) {
+        if (token !== G.startToken || !G.enabled || gestureSession !== session) return;
+        failGesture(message || '手势识别不可用', token, code);
+      },
+    });
+    gestureSession = session;
+    Promise.resolve(session.start()).catch(error => {
+      if (token !== G.startToken || !G.enabled || gestureSession !== session) return;
+      failGesture(`手势识别启动失败：${error && error.message ? error.message : '未知错误'}`, token, 'start_failed');
+    });
+  }
+  function disableGesture(manual = true) {
+    const G = gestureAnim;
+    if (!G.enabled && G.phase !== 'starting') return;
+    if (manual) G.manualOff = true;
+    G.startToken += 1;
+    const wasActive = G.active;
+    G.enabled = false;
+    G.active = false;
+    G.ready = false;
+    G.phase = 'off';
+    G.startDetail = '';
+    G.error = '';
+    G.errorCode = '';
+    G.engaged = false;
+    G.workerPhase = 'idle';
+    G.hands = 0;
+    G.camera = null;
+    G.stats = null;
+    G.skeletonHint = '';
+    stopGestureSession();
+    if (wasActive) resumeAutoFromGesture(nowT());
+    syncGestureUI();
+  }
+  function failGesture(message, token, code) {
+    const G = gestureAnim;
+    if (token !== undefined && token !== G.startToken) return;
+    G.startToken += 1;
+    const wasActive = G.active;
+    G.enabled = false;
+    G.active = false;
+    G.ready = false;
+    G.phase = 'error';
+    G.startDetail = '';
+    G.error = message || '手势识别不可用';
+    G.errorCode = code || '';
+    G.engaged = false;
+    G.workerPhase = 'idle';
+    G.hands = 0;
+    G.camera = null;
+    G.stats = null;
+    G.skeletonHint = '';
+    stopGestureSession();
+    if (wasActive) resumeAutoFromGesture(nowT());
+    syncGestureUI();
+  }
+  function maybeAutoEnableGesture() {
+    const G = gestureAnim;
+    if (!window.ready || document.hidden || !GESTURE_DEFAULT_ON || G.autoTried || G.manualOff || G.enabled || G.phase !== 'off') return;
+    G.autoTried = true;
+    enableGesture();
+  }
+  if (gestureBtn && !CAPTURE && !FROZEN) {
+    syncGestureUI();
+    gestureBtn.addEventListener('click', () => {
+      if (gestureAnim.enabled) disableGesture();
+      else enableGesture();
+    });
+    window.addEventListener('pagehide', () => disableGesture(false));
+    document.addEventListener('visibilitychange', maybeAutoEnableGesture);
+  } else if (gestureBtn) {
+    gestureBtn.disabled = true;
+  }
+  window.__gesture = gestureAnim;
+  window.__gestureDefaultOn = GESTURE_DEFAULT_ON;
+  window.__renderHealth = renderHealth;
+  window.__build = 'v11';
+  window.__useDirectPoints = USE_DIRECT_POINTS;
+  window.__diag = { build: 'v11', ua: UA, direct: USE_DIRECT_POINTS, quality: qualityStep, drawn: directPointCount || particleLayers[qualityStep]?.count || count, count, glError: null, errors: [] };
+  window.addEventListener('error', (e) => { try { window.__diag.errors.push(String(e.message || e.error || 'error').slice(0, 160)); } catch {} });
+  if (QS.has('debug')) {
+    const dEl = document.createElement('pre');
+    dEl.id = 'diag';
+    dEl.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99;margin:0;padding:6px 8px;max-width:92vw;background:rgba(0,0,0,.72);color:#9fe;font:10px/1.4 ui-monospace,Menlo,monospace;white-space:pre-wrap;pointer-events:none;';
+    document.body.appendChild(dEl);
+    setInterval(() => {
+      try {
+        const glr = gl.getParameter(gl.RENDERER) || '';
+        const h = renderHealth.shares.join(',');
+        dEl.textContent = `build=${window.__build} direct=${USE_DIRECT_POINTS} q=${window.__stats.quality} drawn=${window.__stats.drawn}\nW=${window.__stats.W}x${window.__stats.H} t=${(window.__stats.playT || 0).toFixed(1)} health=${renderHealth.checks}/${renderHealth.passed} [${h}]\nfallback=${!!window.__fallback} err=${window.__diag.errors.join('|')}\n${glr}`;
+      } catch {}
+    }, 500);
+  }
+
+  window.__stats = { count, drawn: directPointCount || particleLayers[qualityStep]?.count || count, W, H, SW, SH, SS, cull: CULL, capture: CAPTURE, quality: qualityStep, finished: false };
+  window.__dts = new Float32Array(240); window.__dtsN = 0;
+
+  /* ---------------- 载入进度（真实阶段） ---------------- */
+  function setProgress(p, label) {
+    window.__progress = p;
+    const bar = document.getElementById('gBar');
+    const st = document.getElementById('gStat');
+    if (bar) bar.style.width = Math.round(p * 100) + '%';
+    if (st) st.textContent = label + ' · ' + Math.round(p * 100) + '%';
+  }
+  function nextPaint() {
+    return new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
+  }
+  async function initStep(p, label) { setProgress(p, label); await nextPaint(); }
+
+  function fitStage() {
+    if (!CAPTURE) return;
+    const k = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    stageEl.style.transform = `translate(-50%, -50%) scale(${k})`;
+  }
+  fitStage();
+
+  let booted = false;
+  function bootDone() {
+    if (booted) return;
+    booted = true;
+    if (codeEl) codeEl.classList.add('hidden');
+    if (!bootEl) return;
+    if (CAPTURE) { bootEl.remove(); return; }   // 母带截图时立刻撤掉遮罩，避免前几帧带黑幕
+    bootEl.classList.add('done');
+    setTimeout(() => bootEl.remove(), 900);
+  }
+
+  function nowT() {
+    return elapsed + (playing ? (performance.now() - t0) / 1000 : 0);
+  }
+
+  /* ---------------- 尺寸/质量切换 ---------------- */
+  function applySize(force = false) {
+    const sz = computeSize();
+    if (!force && sz.W === W && sz.H === H && sz.SS === SS) return false;
+    W = sz.W; H = sz.H; SS = sz.SS;
+    SW = Math.round(W * SS); SH = Math.round(H * SS);
+    canvas.width = W; canvas.height = H;
+    buildTargets();
+    window.__stats.W = W; window.__stats.H = H;
+    window.__stats.SW = SW; window.__stats.SH = SH; window.__stats.SS = SS;
+    return true;
+  }
+
+  let playing = false, finished = false, elapsed = 0, t0 = 0, frameId = 0;
+  let lastTs = 0, emaMs = 16, frames = 0;
+
+  // Frame time controls the point budget, render resolution and bloom work together.
+  function governor(dtMs) {
+    if (STEP_OVR >= 0 || qualityStep >= 3) return;
+    emaMs = emaMs * 0.88 + dtMs * 0.12;
+    frames++;
+    if (frames >= 12 && (frames % 12 === 0 || emaMs > 65) && emaMs > 34) {
+      qualityStep++;
+      CULL = qualityStep >= 3 ? 1 : 0;
+      applySize(true);
+      window.__stats.quality = qualityStep;
+      window.__stats.cull = CULL;
+      window.__stats.drawn = directPointCount || particleLayers[qualityStep]?.count || count;
+      emaMs = 16;
+      frames = 0;
+    }
+  }
+
+  function frame(ts) {
+    if (!playing || fallbackShown) return;
+    const raw = lastTs ? ts - lastTs : 16.7;
+    const dt = Math.min(160, raw);
+    lastTs = ts;
+    const t = nowT();
+    window.__stats.playT = t;
+    if (!CAPTURE && !FROZEN) heartProgress = stepHeartAnim(dt / 1000, t);
+    window.render(t);
+    if (!CAPTURE && !FROZEN) checkParticleVisibility(t);
+    if (window.__dts) window.__dts[window.__dtsN++ % 240] = raw;   // 首轮/次轮帧时间诊断用（不截断）
+    if (!booted) bootDone();
+    // 18.6s 影片结束后不停止渲染，也不在片尾停乐/藏按钮：只标记片尾，祝福与树旋转沿用原时间轴；
+    // 音乐继续播放并在整首结束后回到开头循环，控件在片尾后仍可开关。
+    if (!finished && t >= PLAY_SECONDS) {
+      finished = true;
+      window.__stats.finished = true;
+      updateMusicButton();
+    }
+    if (!CAPTURE) governor(dt);
+    frameId = requestAnimationFrame(frame);
+  }
+
+  function play() {
+    if (!window.ready || playing || document.hidden || fallbackShown) return;
+    playing = true;
+    t0 = performance.now();
+    lastTs = 0; emaMs = 16; frames = 0;
+    frameId = requestAnimationFrame(frame);
+    void startMusic();
+  }
+
+  /* ---------------- 声音：默认开声；自动播放被拦后第一次交互自动恢复一次；片尾后继续整首循环 ---------------- */
+  let musicEnabled = !MUTE;
+  let musicPending = false;
+  let userMuted = MUTE;          // 用户主动关闭或 ?mute 后，不再自动打开
+  let autoResumeArmed = false;   // 自动播放被拦截后，等页面第一次交互自动开声
+  let autoResumeUsed = false;    // 自动恢复只尝试一次
+  let musicStarted = false;      // 首次成功起播后，暂停/恢复保持曲内位置，不再按时间轴重定位
+  function updateMusicButton() {
+    const soundOn = musicEnabled && !audioEl.paused;
+    hintEl.textContent = soundOn ? '关闭音乐' : '开启音乐';
+    hintEl.setAttribute('aria-pressed', String(soundOn));
+    // 正常页面在片尾后仍保留音乐开关；?mute 与 capture 母带不显示
+    hintEl.classList.toggle('show', !MUTE);
+  }
+
+  async function startMusic() {
+    if (!musicEnabled || musicPending || !playing || document.hidden) return;
+    if (!audioEl.paused) { updateMusicButton(); return; }
+    musicPending = true;
+    audioEl.playbackRate = MUSIC_RATE;
+    audioEl.volume = 0.55;
+    try {
+      if (!musicStarted) {
+        // 仅首次起播与画面时间轴对齐；此时 nowT≈0 或自动播放解锁后的当前片内时间
+        const dur = Number.isFinite(audioEl.duration) && audioEl.duration > 0.5 ? audioEl.duration : 18.0;
+        const target = (nowT() * MUSIC_RATE) % dur;
+        try { audioEl.currentTime = target; } catch { /* 元数据未就绪时从 0 开始 */ }
+      }
+      await audioEl.play();
+      musicStarted = true;
+    } catch {
+      if (!document.hidden) {
+        musicEnabled = false;
+        if (!userMuted && !MUTE && !autoResumeUsed) autoResumeArmed = true;
+      }
+    } finally {
+      musicPending = false;
+      updateMusicButton();
+    }
+  }
+
+  function stopAutoResume() {
+    autoResumeArmed = false;
+    window.removeEventListener('touchend', onAutoResume, true);
+    window.removeEventListener('keydown', onAutoResume, true);
+    window.removeEventListener('click', onAutoResume, true);
+  }
+
+  function onAutoResume(event) {
+    if (!autoResumeArmed || userMuted || MUTE) return;
+    // 点右下角按钮交给按钮自己的 click 处理，避免同一次点击先开后关
+    if (event.target instanceof Element && event.target.closest('#hint')) return;
+    autoResumeUsed = true;
+    stopAutoResume();
+    musicEnabled = true;
+    void startMusic();
+  }
+
+  if (!CAPTURE && !FROZEN) {
+    window.__musicReady = true;
+    // 仅正常交互页启用整曲循环；自动播放解锁、音乐开关、片尾后播放都复用同一个 audio 元素与控件
+    audioEl.loop = true;
+    hintEl.addEventListener('click', () => {
+      autoResumeUsed = true;
+      stopAutoResume();
+      musicEnabled = !musicEnabled;
+      if (musicEnabled) {
+        userMuted = false;
+        void startMusic();
+      }
+      else {
+        userMuted = true;
+        audioEl.pause();
+        updateMusicButton();
+      }
+    });
+    window.addEventListener('touchend', onAutoResume, true);
+    window.addEventListener('keydown', onAutoResume, true);
+    window.addEventListener('click', onAutoResume, true);
+    audioEl.addEventListener('play', updateMusicButton);
+    audioEl.addEventListener('pause', updateMusicButton);
+    audioEl.addEventListener('ended', () => {
+      // 正常情况下 audio.loop 由浏览器无缝回到开头；若浏览器仍触发 ended（例如循环被外部禁用），兜底续播
+      if (audioEl.loop) return;
+      if (musicEnabled && playing && !document.hidden) {
+        try { audioEl.currentTime = 0; } catch { /* 忽略 */ }
+        void audioEl.play().catch(() => {});
+      }
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (!window.ready) return;
+      if (document.hidden) {
+        elapsed = nowT();
+        playing = false;
+        cancelAnimationFrame(frameId);
+        frameId = 0;
+        audioEl.pause();
+        updateMusicButton();
+      } else {
+        play();
+      }
+    });
+
+    // 视口变化（旋转 / 地址栏收起 / 分屏）：重算分辨率并重建渲染目标
+    let rzTimer = 0;
+    const onResize = () => {
+      if (CAPTURE) { fitStage(); return; }
+      clearTimeout(rzTimer);
+      rzTimer = setTimeout(() => { if (applySize() && !playing) window.render(lastT); }, 200);
+    };
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', () => setTimeout(onResize, 260));
+  }
+
+  // 供性能对比使用：连续渲染 n 帧并用 readPixels 强制同步
+  window.__bench = function (t, n) {
+    n = n || 10;
+    const px = new Uint8Array(4);
+    window.render(t); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const t1 = performance.now();
+    for (let i = 0; i < n; i++) {
+      window.render(t + i * 0.016);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    }
+    return (performance.now() - t1) / n;
+  };
+
+  /* ---------------- 启动：先出封面进度 → 预热首帧 → 自动播放 ---------------- */
+  (async function boot() {
+    setProgress(window.__progress || 0.62, '正在铺开星河');
+    await nextPaint();
+    // 字体只影响 DOM 排版，最多等 1.2s，绝不让它卡住整页
+    await Promise.race([
+      (document.fonts && document.fonts.ready) ? document.fonts.ready : Promise.resolve(),
+      new Promise(r => setTimeout(r, 1200))
+    ]);
+    setProgress(0.9, '预热着色器');
+    await nextPaint();
+    /* 预热：把时间轴上会走到的分支都真画一遍，并用 gl.finish() 逼 GPU 落地。
+       首帧慢的根因不是下载资源，而是驱动侧的懒编译 / 显存懒分配 / 着色器特化，
+       这些必须在封面还盖着的时候做完，否则会砸进第一遍播放里。 */
+    const WARM = (CAPTURE || NOWARM) ? [] : [0, T0 - 0.05, T_SPIRAL + 0.1, TD + 0.4];   // 覆盖倒影 pass 与 drop 后的耀斑
+    let worst = 0;
+    for (let i = 0; i < WARM.length; i++) {
+      const a = performance.now();
+      window.render(WARM[i]);
+      gl.finish();
+      const d = performance.now() - a;
+      if (i > 0 && d > worst) worst = d;                // 第 0 帧含一次性分配，不当样本
+      setProgress(0.9 + 0.02 * (i + 1), '预热首帧 ' + (i + 1) + '/' + WARM.length);
+      await nextPaint();
+    }
+    // 用预热实测帧时间定档：进播放后就不再改尺寸，避免播到一半重建 FBO 造成顿挫
+    if (!CAPTURE && STEP_OVR < 0 && worst > 0) {
+      const need = worst > 55 ? 3 : worst > 34 ? 2 : worst > 22 ? 1 : 0;
+      if (need > qualityStep) {
+        qualityStep = need;
+        CULL = qualityStep >= 3 ? 1 : 0;
+        applySize(true);
+        window.__stats.quality = qualityStep;
+        window.__stats.cull = CULL;
+        window.__stats.drawn = directPointCount || particleLayers[qualityStep]?.count || count;
+        setProgress(0.97, '按设备能力定档 · 档位 ' + qualityStep);
+        await nextPaint();
+      }
+    }
+    setProgress(0.98, '整装待发');
+    await nextPaint();
+    gl.finish();
+    window.render(0);          // 停在起点画面上，撤封面即见第一帧
+    gl.finish();
+    window.ready = true;
+    clearTimeout(bootWatchdog);
+    setProgress(1, '就绪');
+    await nextPaint();
+    if (CAPTURE) { bootDone(); return; }
+    if (FROZEN) { bootDone(); return; }
+    play();
+    bootDone();
+    maybeAutoEnableGesture();   // 正常本机主页面默认请求启用手势（取得首帧前仅显示正在连接）
+  })();
+})();
+</script>
+</body>
+</html>
